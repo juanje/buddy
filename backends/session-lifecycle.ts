@@ -16,6 +16,8 @@ export interface SessionLifecycleOptions {
   sessionId: string;
   sessionFile?: string;
   spawnReflect?: SpawnReflectFn;
+  /** Commits the buddy directory at the end of a turn that changed files; defaults to `commitAll`. */
+  commit?: (rootDir: string) => Promise<string | null>;
   hebbianTracker?: HebbianTracker;
   /** Called after session-end reflect is spawned (FR-CONSOL-01 counter). */
   onSessionComplete?: (hadActivity: boolean) => void;
@@ -31,6 +33,7 @@ export class SessionLifecycle {
   private readonly rootDir: string;
   private sessionFile: string | undefined;
   private readonly spawnReflect: SpawnReflectFn;
+  private readonly commit: (rootDir: string) => Promise<string | null>;
   private readonly onSessionComplete?: (hadActivity: boolean) => void;
   private readonly isBudgetNearLimit?: () => boolean;
   private turnDirty = false;
@@ -43,6 +46,7 @@ export class SessionLifecycle {
     this.hebbianTracker = options.hebbianTracker ?? createHebbianTracker(options.rootDir);
     this.hebbianGuard = createHebbianGuard(options.rootDir);
     this.spawnReflect = options.spawnReflect ?? spawnReflectChild;
+    this.commit = options.commit ?? commitAll;
     this.onSessionComplete = options.onSessionComplete;
     this.isBudgetNearLimit = options.isBudgetNearLimit;
   }
@@ -142,7 +146,7 @@ export class SessionLifecycle {
 
   private async onTurnEnd(): Promise<void> {
     if (this.turnDirty) {
-      await commitAll(this.rootDir);
+      await this.commit(this.rootDir);
       this.turnDirty = false;
     }
   }
