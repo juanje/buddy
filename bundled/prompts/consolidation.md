@@ -280,6 +280,9 @@ The prompt header may include a "Ripe observations" block listing items at
 **seen 2+** that need action. If present, act on **each** item listed — do not
 skip because the full `observations.md` file is long.
 
+An item marked `[uncategorised]` has no type yet: decide whether it is a
+skill, rule, concept or structure candidate, then act on it as that type.
+
 If no ripe block is present, read `agent_brain/observations.md` and act on
 each observation with **2 or more occurrences** (seen across different
 conversations or days):

@@ -10,6 +10,7 @@ import {
 import { MS_PER_DAY } from "../shared/dates";
 import { BRAIN_DIR, LOGS_DIR, USER_DIR, dirPrefix } from "../shared/brain-paths";
 import { observationsPath } from "./brain-paths";
+import { RESOLVED_MARKER_RE, readObservationEntries } from "./observation-entries";
 
 export interface ParsedObservation {
   date: string;
@@ -29,17 +30,6 @@ export interface StaleObservations {
   nonExistentPaths: ParsedObservation[];
 }
 
-const OBSERVATION_SECTIONS = [
-  "Skill candidates",
-  "Rule candidates",
-  "Concept candidates",
-  "Structure candidates",
-  "Process candidates",
-] as const;
-
-const ENTRY_START_RE = /^- \*\*(\d{4}-\d{2}-\d{2}):\*\*/;
-const SEEN_COUNT_RE = /\(seen:\s*(\d+)\)/gi;
-const RESOLVED_RE = /→\s*\*?\*?resolved(?:\s+(\d{4}-\d{2}-\d{2}))?/i;
 const LINK_PATH_RE = /\[[^\]]*\]\(([^)]+)\)/g;
 
 function daysBetween(earlier: string, later: Date): number {
@@ -48,17 +38,8 @@ function daysBetween(earlier: string, later: Date): number {
   return Math.floor((later.getTime() - start.getTime()) / MS_PER_DAY);
 }
 
-function maxSeenCount(text: string): number {
-  let max = 0;
-  for (const match of text.matchAll(SEEN_COUNT_RE)) {
-    const count = Number.parseInt(match[1] ?? "", 10);
-    if (Number.isFinite(count) && count > max) max = count;
-  }
-  return max;
-}
-
 function extractResolvedDate(text: string, entryDate: string): string | null {
-  const match = text.match(RESOLVED_RE);
+  const match = text.match(RESOLVED_MARKER_RE);
   if (!match) return null;
   return match[1] ?? entryDate;
 }
@@ -87,72 +68,18 @@ function pathExistsInInstance(rootDir: string, relPath: string): boolean {
   return existsSync(resolveObservationPath(rootDir, relPath));
 }
 
-function splitSectionEntries(sectionBody: string, section: string, lineOffset: number): ParsedObservation[] {
-  const lines = sectionBody.split("\n");
-  const entries: ParsedObservation[] = [];
-  let currentLines: string[] = [];
-  let startLine = lineOffset;
-
-  const flush = (endLine: number) => {
-    if (currentLines.length === 0) return;
-    const content = currentLines.join("\n").trim();
-    const dateMatch = content.match(ENTRY_START_RE);
-    if (!dateMatch?.[1]) {
-      currentLines = [];
-      return;
-    }
-    const date = dateMatch[1];
-    entries.push({
-      date,
-      section,
-      content,
-      startLine,
-      endLine: endLine,
-      seenCount: maxSeenCount(content),
-      isResolved: RESOLVED_RE.test(content),
-      resolvedDate: extractResolvedDate(content, date),
-      referencedPaths: extractReferencedPaths(content),
-    });
-    currentLines = [];
-  };
-
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i] ?? "";
-    const absoluteLine = lineOffset + i;
-    if (ENTRY_START_RE.test(line.trim())) {
-      if (currentLines.length > 0) flush(absoluteLine - 1);
-      startLine = absoluteLine;
-      currentLines = [line];
-      continue;
-    }
-    if (currentLines.length > 0) currentLines.push(line);
-  }
-  if (currentLines.length > 0) flush(lineOffset + lines.length - 1);
-  return entries;
-}
-
 export function parseObservations(content: string): ParsedObservation[] {
-  const parsed: ParsedObservation[] = [];
-  const lines = content.split("\n");
-
-  for (const section of OBSERVATION_SECTIONS) {
-    const heading = `## ${section}`;
-    const headingIndex = lines.findIndex((line) => line.trim() === heading);
-    if (headingIndex === -1) continue;
-
-    let endIndex = lines.length;
-    for (let i = headingIndex + 1; i < lines.length; i += 1) {
-      if (/^## /.test(lines[i] ?? "")) {
-        endIndex = i;
-        break;
-      }
-    }
-
-    const sectionBody = lines.slice(headingIndex + 1, endIndex).join("\n");
-    parsed.push(...splitSectionEntries(sectionBody, section, headingIndex + 1));
-  }
-
-  return parsed;
+  return readObservationEntries(content).map((entry) => ({
+    date: entry.date,
+    section: entry.section,
+    content: entry.content,
+    startLine: entry.startLine,
+    endLine: entry.endLine,
+    seenCount: entry.seenCount,
+    isResolved: entry.isResolved,
+    resolvedDate: extractResolvedDate(entry.content, entry.date),
+    referencedPaths: extractReferencedPaths(entry.content),
+  }));
 }
 
 export function computeStaleObservations(
