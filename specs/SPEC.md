@@ -2303,12 +2303,16 @@ detailed specification: [specs/BRAIN-SPEC.md](BRAIN-SPEC.md).
 **FR-BRAIN-05 — Observation pipeline captures and promotes patterns**
 
 - **Given** `agent_brain/observations.md` contains entries with `(seen: N)` counts
-- **When** consolidation runs and `extractRipeObservations()` finds entries at seen 2+
-- **Then** the worker injects a "Ripe observations" block into the consolidation prompt header
-- **And** the LLM creates concept/skill/rule files from ripe observations (Step 7)
-- **And** marks them resolved in `observations.md`
+- **When** consolidation runs
+- **Then** the worker reads every entry in the file wherever it sits: under a category heading, under a repeated category heading, under a heading it does not know, or above the first heading
+- **And** an entry's category is the category heading it sits under, otherwise `uncategorised`
+- **And** an indented line belongs to the entry above it, including an indented dated bullet; the entry's count is the highest `(seen: N)` in it, and its text is its first line
+- **And** an entry under `## Resolved`, an entry with a resolved marker, and text inside a fenced code block are not ripe
+- **And** a count that is not a number is read as no count, without an error
+- **And** the worker injects a "Ripe observations" block into the consolidation prompt header listing every entry at seen 2+ with its category
+- **And** the LLM decides the type of an `uncategorised` item, creates the concept, skill or rule (Step 8), and marks it resolved in `observations.md`
 - **And** maintenance index upsert preserves curated active descriptions (does not overwrite with auto-summary)
-- **Validated:** Runs 4–5 confirmed observation→concept promotion pipeline works end-to-end
+- **Why:** the reflect worker files entries under the title and the model adds and repeats headings, so a reader that looks only inside the first section of each known name never sees them.
 
 **FR-BRAIN-06 — AGENTS.md skill-free**
 
