@@ -145,6 +145,20 @@ Given("observations.md contains a resolved entry dated 80 days ago", function (t
   );
 });
 
+Given("observations.md contains a resolved entry dated 80 days ago above the first heading", function (this: DepthWorld) {
+  writeFileSync(
+    join(this.buddyDir!, "agent_brain", "observations.md"),
+    `# System observations\n\n- **2026-05-01:** Old rule above any heading → **resolved 2026-05-02** (seen: 2)\n\n## Rule candidates\n\n`,
+  );
+});
+
+Given('observations.md contains an entry above the first heading referencing {string}', function (this: DepthWorld, relPath: string) {
+  writeFileSync(
+    join(this.buddyDir!, "agent_brain", "observations.md"),
+    `# System observations\n\n- **2026-08-01:** Missing [skill](${relPath}) (seen: 1)\n\n## Skill candidates\n\n`,
+  );
+});
+
 When("observation hygiene runs", function (this: DepthWorld) {
   const result = runObservationHygiene(this.buddyDir!, new Date("2026-08-17T12:00:00Z"));
   this.hygieneRemoved = result.removedCount;
