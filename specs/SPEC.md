@@ -1406,6 +1406,7 @@ fresh session per depth gives each depth the full window.
 - **Then** the worker parses observations into typed entries
 - **And** entries referencing paths that do not exist in this instance are auto-removed before the prompt
 - **And** resolved entries older than 60 days and seen:1 entries older than 90 days are listed in a prompt header block for LLM confirmation
+- **And** the worker reads entries the way FR-BRAIN-05 does, so the stale lists and the missing-path removal cover entries anywhere in the file
 
 **FR-CONSOL-18 — Skill invocation tracking**
 
