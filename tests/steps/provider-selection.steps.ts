@@ -158,8 +158,8 @@ Given("the provider {string} is registered", async function (this: SelectionWorl
 
 Given("the model runtime lists no models for the provider", function (this: SelectionWorld) {
   this.noModelsForProvider = true;
-  // Forces a fresh runtime with the empty-listing wrapper applied.
-  this.runtime = undefined;
+  // runtimeOf applies the empty-listing wrapper per call from this flag; the
+  // shared runtime itself stays alive so the import's refresh is not undone.
 });
 
 Given(

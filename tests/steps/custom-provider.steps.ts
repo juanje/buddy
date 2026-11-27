@@ -38,6 +38,8 @@ interface ProviderWorld extends BuddyWorld {
   endpointServer?: http.Server;
   endpointRequests?: Array<{ url: string; authorization?: string }>;
   runtime?: RuntimeLike;
+  /** Single-flight creation promise; see runtimeOf. */
+  runtimePromise?: Promise<RuntimeLike>;
   dropProviderAfterImport?: boolean;
   /** FR-PROVIDER-02: wrap the runtime so getAvailable returns nothing. */
   noModelsForProvider?: boolean;
@@ -162,21 +164,34 @@ function validModelsJson(world: ProviderWorld, id = "custom"): string {
 }
 
 async function runtimeOf(world: ProviderWorld): Promise<RuntimeLike> {
-  if (!world.runtime) {
-    const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
-    const real = await ModelRuntime.create({
-      authPath: world.authPath,
-      modelsPath: world.modelsPath,
-      modelsStorePath: join(world.configDir!, "models-store.json"),
-      allowModelNetwork: false,
-    });
-    world.runtime = world.dropProviderAfterImport
-      ? wrapDroppingRuntime(real)
-      : world.noModelsForProvider
-        ? wrapEmptyRuntime(real)
-        : (real as unknown as RuntimeLike);
+  // Single-flight: cache the creation promise, not the runtime. Two callers
+  // can arrive while `ModelRuntime.create` is still pending (the settings
+  // panel's fire-and-forget refreshModels races the import's first use), and
+  // check-then-await built two runtimes whose last writer won `world.runtime` —
+  // the Then step then saw the stale instance created before the import's
+  // refresh, and getAvailable("custom") came back empty. One runtime per
+  // scenario, shared by every caller, matches the real worker (FR-PROVIDER-01).
+  if (!world.runtimePromise) {
+    world.runtimePromise = createRuntime(world);
   }
-  return world.runtime;
+  const real = await world.runtimePromise;
+  // Doubles are views over the shared runtime, decided per call so a flag set
+  // after creation still applies (the import runs after the panel opens).
+  if (world.dropProviderAfterImport) return wrapDroppingRuntime(real);
+  if (world.noModelsForProvider) return wrapEmptyRuntime(real);
+  return real;
+}
+
+async function createRuntime(world: ProviderWorld): Promise<RuntimeLike> {
+  const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
+  const real = await ModelRuntime.create({
+    authPath: world.authPath,
+    modelsPath: world.modelsPath,
+    modelsStorePath: join(world.configDir!, "models-store.json"),
+    allowModelNetwork: false,
+  });
+  world.runtime = real as unknown as RuntimeLike;
+  return real as unknown as RuntimeLike;
 }
 
 export { runtimeOf };
