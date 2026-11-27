@@ -50,6 +50,34 @@
       controller.next();
     }
   }
+
+  // FR-PROVIDER-01: secondary "custom API" path, below the cloud providers —
+  // never the default choice, but available at first setup. The file is
+  // picked with the native dialog and read worker-side.
+  let customApiToken = "";
+  let pickedModelsJsonPath: string | undefined = undefined;
+
+  async function pickModelsJson() {
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const selected = await open({
+        title: $t.customApiImport,
+        filters: [{ name: "models.json", extensions: ["json"] }],
+      });
+      if (typeof selected === "string") pickedModelsJsonPath = selected;
+    } catch {
+      // Not in Tauri or dialog unavailable — no-op in browser dev.
+    }
+  }
+
+  async function importCustomApi() {
+    if (!pickedModelsJsonPath) return;
+    const ok = await controller.importCustomProviders(pickedModelsJsonPath, customApiToken || undefined);
+    if (ok) {
+      pickedModelsJsonPath = undefined;
+      customApiToken = "";
+    }
+  }
 </script>
 
 <h2>{$t.providerTitle}</h2>
@@ -83,6 +111,23 @@
   />
 {/if}
 
+<div class="custom-api">
+  <p class="muted">{$t.customApiImportHint}</p>
+  <button type="button" class="ghost" onclick={pickModelsJson}>
+    {$t.customApiImport}
+  </button>
+  {#if pickedModelsJsonPath}
+    <label>
+      {$t.customApiToken}
+      <input type="password" bind:value={customApiToken} />
+    </label>
+    <button type="button" onclick={importCustomApi}>{$t.customApiImportButton}</button>
+  {/if}
+  {#if controller.read(controller.customImportError)}
+    <p class="muted" role="alert">{controller.read(controller.customImportError)}</p>
+  {/if}
+</div>
+
 {#if onBack}
   <div class="actions">
     <button type="button" class="ghost" onclick={onBack}>{$t.wizardBack}</button>
@@ -115,5 +160,16 @@
   }
   .actions {
     margin-top: 12px;
+  }
+  .custom-api {
+    margin-top: 16px;
+    display: grid;
+    gap: 8px;
+    justify-items: center;
+  }
+  .custom-api label {
+    display: grid;
+    gap: 4px;
+    font-size: 13px;
   }
 </style>

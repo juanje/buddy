@@ -53,6 +53,8 @@ export interface SetupController {
   availableModels: Readable<ModelInfo[]>;
   loadingModels: Readable<boolean>;
   oauthPrompt: Readable<OAuthUIEvent | undefined>;
+  /** Error text for a failed custom-provider import (FR-PROVIDER-01). */
+  customImportError: Readable<string | undefined>;
 
   read<T>(store: Readable<T>): T;
   selectLanguage(lang: AppLocale): void;
@@ -64,6 +66,8 @@ export interface SetupController {
   locationInputChanged(): void;
   selectProvider(provider: ProviderId): void;
   setShowApiKey(show: boolean): void;
+  /** Import a models.json file as custom providers (FR-PROVIDER-01). */
+  importCustomProviders(modelsJsonPath: string, token?: string): Promise<boolean>;
   submitApiKey(apiKey: string, baseUrl?: string): Promise<void>;
   loginOAuth(): Promise<void>;
   handleOAuthEvent(event: OAuthUIEvent): void;
@@ -135,6 +139,7 @@ export function createSetupController(worker: SetupWorkerAPI): SetupController {
   const availableModels = writable<ModelInfo[]>([]);
   const loadingModels = writable(false);
   const oauthPrompt = writable<OAuthUIEvent | undefined>(undefined);
+  const customImportError = writable<string | undefined>(undefined);
 
   const needsBaseUrl = derived(provider, ($provider) => $provider === "custom");
 
@@ -236,6 +241,21 @@ export function createSetupController(worker: SetupWorkerAPI): SetupController {
   function setShowApiKey(show: boolean): void {
     showApiKey.set(show);
     oauthError.set(undefined);
+  }
+
+  async function importCustomProviders(modelsJsonPath: string, token?: string): Promise<boolean> {
+    const result = await worker.importCustomProviders(modelsJsonPath, token);
+    if (!result.ok) {
+      customImportError.set(result.error);
+      return false;
+    }
+    customImportError.set(undefined);
+    // The imported providers are registered and credentialed; the provider
+    // step's gate is authentication, which the import satisfied. Selection of
+    // a specific imported provider id is FR-PROVIDER-02's dynamic-id work.
+    provider.set("custom");
+    authReady.set(true);
+    return true;
   }
 
   async function submitApiKey(apiKey: string, baseUrl?: string): Promise<void> {
@@ -440,6 +460,8 @@ export function createSetupController(worker: SetupWorkerAPI): SetupController {
     availableModels,
     loadingModels,
     oauthPrompt,
+    customImportError,
+    importCustomProviders,
     read,
     selectLanguage,
     setPersonalization,

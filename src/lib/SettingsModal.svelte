@@ -40,6 +40,8 @@
   const slackTestStatus = $derived(controller.slackTestStatus);
   const slackTestError = $derived(controller.slackTestError);
   const slackShowSecrets = $derived(controller.slackShowSecrets);
+  const customImportError = $derived(controller.customImportError);
+  const customImporting = $derived(controller.customImporting);
 
   let jiraDraft = $state<ConnectorConfig>(emptyJiraConfig());
 
@@ -108,6 +110,33 @@
     if (!$authError) {
       apiKeyInput = "";
       baseUrlInput = "";
+    }
+  }
+
+  // FR-PROVIDER-01: secondary custom-API path. The file is picked with the
+  // native dialog and read worker-side — the frontend never parses it.
+  let customApiToken = $state("");
+  let pickedModelsJsonPath = $state<string | undefined>(undefined);
+
+  async function pickModelsJson() {
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const selected = await open({
+        title: $t.customApiImport,
+        filters: [{ name: "models.json", extensions: ["json"] }],
+      });
+      if (typeof selected === "string") pickedModelsJsonPath = selected;
+    } catch {
+      // Not in Tauri or dialog unavailable — no-op in browser dev.
+    }
+  }
+
+  async function importCustomApi() {
+    if (!pickedModelsJsonPath) return;
+    const ok = await controller.importCustomProviders(pickedModelsJsonPath, customApiToken || undefined);
+    if (ok) {
+      pickedModelsJsonPath = undefined;
+      customApiToken = "";
     }
   }
 
@@ -267,6 +296,28 @@
             <button type="button" class="link" onclick={() => controller.cancelAddProvider()}>
               {$t.oauthCancel}
             </button>
+          </div>
+        {/if}
+        {#if !$addingProvider}
+          <div class="custom-api">
+            <p class="muted">{$t.customApiImportHint}</p>
+            <button type="button" class="link" onclick={pickModelsJson}>
+              {$t.customApiImport}
+            </button>
+            {#if pickedModelsJsonPath}
+              <div class="custom-api-form">
+                <label>
+                  {$t.customApiToken}
+                  <input type="password" bind:value={customApiToken} />
+                </label>
+                <button type="button" disabled={$customImporting} onclick={importCustomApi}>
+                  {#if $customImporting}{$t.customApiImporting}{:else}{$t.customApiImportButton}{/if}
+                </button>
+              </div>
+            {/if}
+            {#if $customImportError}
+              <p class="model-error" role="alert">{$customImportError}</p>
+            {/if}
           </div>
         {/if}
         <div class="field">
@@ -565,6 +616,22 @@
     border: 1px solid var(--border);
     border-radius: 12px;
     background: var(--bg-secondary);
+  }
+  .custom-api {
+    display: grid;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .custom-api-form {
+    display: flex;
+    gap: 8px;
+    align-items: end;
+    flex-wrap: wrap;
+  }
+  .custom-api-form label {
+    display: grid;
+    gap: 4px;
+    font-size: 13px;
   }
   .provider-buttons {
     display: flex;

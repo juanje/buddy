@@ -161,6 +161,11 @@ export type LocaleStrings = {
   settingsClose: string;
   settingsReadOnlyHint: string;
   settingsAddProvider: string;
+  customApiImport: string;
+  customApiImportHint: string;
+  customApiToken: string;
+  customApiImportButton: string;
+  customApiImporting: string;
   settingsProviderAdded: string;
   settingsGearTooltip: string;
   locationBrowse: string;
@@ -372,6 +377,11 @@ export const es: LocaleStrings = {
   settingsReadOnlyHint: "La carpeta de memoria se configura durante la instalación inicial.",
   settingsAddProvider: "Añadir proveedor",
   settingsProviderAdded: "Proveedor añadido — sus modelos ya están disponibles",
+  customApiImport: "API personalizada (importar models.json)",
+  customApiImportHint: "¿Tienes un archivo models.json de una pasarela interna o un servidor local? Impórtalo.",
+  customApiToken: "Token (opcional)",
+  customApiImportButton: "Importar proveedores",
+  customApiImporting: "Importando…",
   settingsGearTooltip: "Ajustes",
   settingsAuthRequired: "Inicia sesión en {provider} para gestionar modelos",
   settingsTokenExpired: "Token caducado — Iniciar sesión",

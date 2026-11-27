@@ -5,6 +5,7 @@ import { get, writable, type Readable, type Writable } from "svelte/store";
 import type {
   AuthStatusResult,
   ConnectorConfig,
+  CustomProviderImportResult,
   KeyCheck,
   ModelInfo,
   OAuthLoginResult,
@@ -31,6 +32,8 @@ export interface SettingsWorkerAPI {
     apiKey: string,
     baseUrl?: string,
   ): Promise<KeyCheck>;
+  /** Import custom provider definitions from a models.json file (FR-PROVIDER-01). */
+  importCustomProviders(modelsJsonPath: string, token?: string): Promise<CustomProviderImportResult>;
   getUsage(): Promise<UsageReport>;
   loadJiraConfig(): Promise<ConnectorConfig | undefined>;
   saveJiraConfig(config: ConnectorConfig): Promise<void>;
@@ -86,6 +89,10 @@ export interface SettingsController {
   unauthenticatedProviders: Readable<SettingsProviderId[]>;
   reauthProviders: Readable<SettingsProviderId[]>;
   providerAddedNotice: Readable<boolean>;
+  /** Error text for a failed custom-provider import (FR-PROVIDER-01). */
+  customImportError: Readable<string | undefined>;
+  /** True while a custom-provider import is running (FR-PROVIDER-01). */
+  customImporting: Readable<boolean>;
   usage: Readable<UsageReport | undefined>;
   usageLoading: Readable<boolean>;
   jiraConfig: Readable<ConnectorConfig>;
@@ -110,6 +117,8 @@ export interface SettingsController {
   submitAuthOAuth(): Promise<void>;
   submitAuthApiKey(apiKey: string, baseUrl?: string): Promise<void>;
   setAuthShowApiKey(show: boolean): void;
+  /** Import a models.json file as custom providers (FR-PROVIDER-01). */
+  importCustomProviders(modelsJsonPath: string, token?: string): Promise<boolean>;
   setMonthlyBudget(amount: number | null): Promise<void>;
   loadJiraIntegration(): Promise<void>;
   saveJiraIntegration(config: ConnectorConfig): Promise<void>;
@@ -202,6 +211,8 @@ export function createSettingsController(options: {
   const unauthenticatedProviders = writable<SettingsProviderId[]>([]);
   const reauthProviders = writable<SettingsProviderId[]>([]);
   const providerAddedNotice = writable(false);
+  const customImportError = writable<string | undefined>(undefined);
+  const customImporting = writable(false);
   const usage = writable<UsageReport | undefined>(undefined);
   const usageLoading = writable(false);
   const jiraConfig = writable<ConnectorConfig>(emptyJiraConfig());
@@ -264,6 +275,8 @@ export function createSettingsController(options: {
     unauthenticatedProviders,
     reauthProviders,
     providerAddedNotice,
+    customImportError,
+    customImporting,
     usage,
     usageLoading,
     jiraConfig,
@@ -409,6 +422,22 @@ export function createSettingsController(options: {
     setAuthShowApiKey(show) {
       authShowApiKey.set(show);
       authError.set(undefined);
+    },
+    async importCustomProviders(modelsJsonPath: string, token?: string) {
+      customImporting.set(true);
+      customImportError.set(undefined);
+      try {
+        const result = await options.worker.importCustomProviders(modelsJsonPath, token);
+        if (!result.ok) {
+          customImportError.set(result.error);
+          return false;
+        }
+        await refreshModels();
+        providerAddedNotice.set(true);
+        return true;
+      } finally {
+        customImporting.set(false);
+      }
     },
     async setMonthlyBudget(amount) {
       await options.worker.updateConfig({ monthlyBudget: amount });
