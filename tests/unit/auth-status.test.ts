@@ -124,3 +124,61 @@ describe("buildAuthStatus", () => {
     expect(anthropic?.hasAuth).toBe(false);
   });
 });
+
+describe("buildAuthStatus includes custom providers (FR-PROVIDER-05)", () => {
+  // Tracked like cloud providers: an entry per registered custom provider
+  // with its credential state, so the boot gate and Settings decide on the
+  // same data they use for cloud providers.
+
+  it("reports a custom provider with a stored token as an API key", () => {
+    const status = buildAuthStatus(fakeRuntime({}), {
+      ...NO_STORED,
+      customProviders: [
+        { id: "custom-gw", baseUrl: "https://gw/v1", api: "openai-completions", storedKey: "tok" },
+      ],
+    });
+    const entry = status.providers.find((p) => p.buddyProvider === "custom-gw");
+    expect(entry).toMatchObject({
+      piProviderId: "custom-gw",
+      hasAuth: true,
+      authType: "api_key",
+    });
+  });
+
+  it("reports a keyless custom provider as configured without a credential", () => {
+    // The placeholder apiKey in models.json is a valid configured state —
+    // not a missing credential the boot gate should act on.
+    const status = buildAuthStatus(fakeRuntime({}), {
+      ...NO_STORED,
+      customProviders: [
+        { id: "custom-gw", baseUrl: "https://gw/v1", api: "openai-completions", hasFileKey: true },
+      ],
+    });
+    const entry = status.providers.find((p) => p.buddyProvider === "custom-gw");
+    expect(entry?.hasAuth).toBe(true);
+    expect(entry?.authType).toBeUndefined();
+    expect(entry?.needsReauth).toBeUndefined();
+  });
+
+  it("reports a custom provider with no credential as unauthenticated", () => {
+    const status = buildAuthStatus(fakeRuntime({}), {
+      ...NO_STORED,
+      customProviders: [{ id: "custom-gw", baseUrl: "https://gw/v1", api: "openai-completions" }],
+    });
+    const entry = status.providers.find((p) => p.buddyProvider === "custom-gw");
+    expect(entry?.hasAuth).toBe(false);
+  });
+
+  it("marks a rejected-token custom provider for re-authentication", () => {
+    const status = buildAuthStatus(fakeRuntime({}), {
+      ...NO_STORED,
+      needsReauthProviders: new Set(["custom-gw"]),
+      customProviders: [
+        { id: "custom-gw", baseUrl: "https://gw/v1", api: "openai-completions", storedKey: "tok" },
+      ],
+    });
+    const entry = status.providers.find((p) => p.buddyProvider === "custom-gw");
+    expect(entry?.needsReauth).toBe(true);
+    expect(entry?.hasAuth).toBe(false);
+  });
+});
