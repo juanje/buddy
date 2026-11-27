@@ -99,6 +99,15 @@ export interface LocationCheck {
 /** API key validation verdict (FR-SETUP-04). */
 export type KeyCheck = { valid: true } | { valid: false; error: string };
 
+/**
+ * Result of importing custom provider definitions from a models.json file
+ * (FR-PROVIDER-01). `providers` lists the ids that were merged into
+ * ~/.buddy/models.json.
+ */
+export type CustomProviderImportResult =
+  | { ok: true; providers: string[] }
+  | { ok: false; error: string };
+
 export type SetupProviderId = SetupConfig["provider"];
 
 /**
@@ -227,6 +236,8 @@ export interface WorkerAPI {
     apiKey: string,
     baseUrl?: string,
   ): Promise<KeyCheck>;
+  /** Import custom provider definitions from a models.json file (FR-PROVIDER-01). */
+  importCustomProviders(modelsJsonPath: string, token?: string): Promise<CustomProviderImportResult>;
   /** Browser OAuth login via Pi SDK (FR-SETUP-05). */
   loginOAuth(provider: SetupConfig["provider"]): Promise<OAuthLoginResult>;
   /** Answer a pending OAuth prompt from the SDK (select, manual_code, text). */
@@ -305,6 +316,7 @@ export type SetupWorkerAPI = Pick<
   | "getDefaultLocation"
   | "validateLocation"
   | "configureProviderKey"
+  | "importCustomProviders"
   | "loginOAuth"
   | "answerOAuthPrompt"
   | "cancelOAuthLogin"

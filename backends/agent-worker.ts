@@ -46,6 +46,7 @@ import { alignHttpDispatcherWithPi } from "./pi-http-dispatcher";
 import { checkPrerequisites } from "./prereqs";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { configureProviderKey, createBuddyModelRuntime } from "./provider-auth";
+import { importCustomProvidersFile, readModelsJsonFile } from "./custom-providers";
 import { getDueDeferred, removeDueDeferredItems, toDeferredItemViews } from "./deferred";
 import { buildOrientationData, markOrientationDismissed } from "./orientation";
 import { fetchOneLinerFromSession } from "./orientation-one-liner";
@@ -364,6 +365,22 @@ export async function main(deps: WorkerDeps = {}): Promise<void> {
           await runtime.setRuntimeApiKey(toPiProviderId(provider, "api_key"), apiKey);
         }
         return result;
+      },
+      async importCustomProviders(modelsJsonPath, token) {
+        // FR-PROVIDER-01: the file is read worker-side, not shipped from the
+        // frontend, and validated before anything is written. The live
+        // runtime is refreshed so the provider is usable without a restart.
+        let raw: string;
+        try {
+          raw = readModelsJsonFile(modelsJsonPath);
+        } catch (error) {
+          return {
+            ok: false as const,
+            error: `Could not read the file: ${error instanceof Error ? error.message : String(error)}`,
+          };
+        }
+        const runtime = await modelRuntimeReady;
+        return importCustomProvidersFile(raw, { token, runtime });
       },
       async loginOAuth(provider) {
         const result = await (await ensureOAuthService()).login(provider);
