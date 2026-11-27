@@ -328,15 +328,16 @@ export function readModelsJsonFile(path: string): string {
 }
 
 /**
- * The endpoint URL of a registered custom provider (FR-PROVIDER-03), used to
- * name the destination when the endpoint fails mid-session. Pure local
- * config: no runtime, no network. Returns undefined for built-in providers
- * and anything not registered.
+ * The parsed, non-builtin provider entries of a models.json file — the one
+ * reader every local-config query of the registry goes through. Returns
+ * undefined when the file cannot be read or parsed. Ids that collide with
+ * a Pi built-in are never returned, and neither are entries that are not
+ * objects: a hand edit can reintroduce either, and treating one as a custom
+ * provider would re-attach the built-in's remote catalog.
  */
-export function registeredProviderBaseUrl(
-  providerId: string,
-  modelsPath: string = buddyModelsPath(),
-): string | undefined {
+export function readRegisteredProviderEntries(
+  modelsPath: string,
+): Record<string, JsonRecord> | undefined {
   let raw: string;
   try {
     raw = readFileSync(modelsPath, "utf8");
@@ -356,9 +357,28 @@ export function registeredProviderBaseUrl(
   if (typeof providers !== "object" || providers === null || Array.isArray(providers)) {
     return undefined;
   }
-  const entry = (providers as Record<string, unknown>)[providerId];
-  if (typeof entry !== "object" || entry === null) return undefined;
-  const baseUrl = (entry as { baseUrl?: unknown }).baseUrl;
+  const builtins = new Set<string>(getBuiltinProviders() as unknown as string[]);
+  const entries: Record<string, JsonRecord> = {};
+  for (const [id, entry] of Object.entries(providers as Record<string, unknown>)) {
+    if (builtins.has(id)) continue;
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) continue;
+    entries[id] = entry as JsonRecord;
+  }
+  return entries;
+}
+
+/**
+ * The endpoint URL of a registered custom provider (FR-PROVIDER-03), used to
+ * name the destination when the endpoint fails mid-session. Pure local
+ * config: no runtime, no network. Returns undefined for built-in providers
+ * and anything not registered.
+ */
+export function registeredProviderBaseUrl(
+  providerId: string,
+  modelsPath: string = buddyModelsPath(),
+): string | undefined {
+  const entry = readRegisteredProviderEntries(modelsPath)?.[providerId];
+  const baseUrl = entry?.baseUrl;
   return typeof baseUrl === "string" ? baseUrl : undefined;
 }
 
@@ -376,33 +396,11 @@ export interface RegisteredCustomProvider {
  * provider would re-attach the built-in's remote catalog.
  */
 export function listRegisteredCustomProviders(modelsPath: string = buddyModelsPath()): RegisteredCustomProvider[] {
-  let raw: string;
-  try {
-    raw = readFileSync(modelsPath, "utf8");
-  } catch {
-    return [];
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return [];
-  }
-  const providers =
-    typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as { providers?: unknown }).providers
-      : undefined;
-  if (typeof providers !== "object" || providers === null || Array.isArray(providers)) {
-    return [];
-  }
-  const builtins = new Set<string>(getBuiltinProviders() as unknown as string[]);
+  const entries = readRegisteredProviderEntries(modelsPath);
+  if (!entries) return [];
   const listed: RegisteredCustomProvider[] = [];
-  for (const [id, entry] of Object.entries(providers as Record<string, unknown>)) {
-    if (builtins.has(id)) continue;
-    const name =
-      typeof entry === "object" && entry !== null && typeof (entry as { name?: unknown }).name === "string"
-        ? (entry as { name: string }).name
-        : undefined;
+  for (const [id, entry] of Object.entries(entries)) {
+    const name = typeof entry.name === "string" ? entry.name : undefined;
     listed.push({ id, name });
   }
   return listed;

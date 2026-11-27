@@ -20,9 +20,7 @@
 // structurally — the probe's `rejected` flag — not by string-matching, so an
 // endpoint that is merely down never asks the user to fix a key that works.
 
-import { readFileSync } from "node:fs";
-import { getBuiltinProviders } from "@earendil-works/pi-ai/providers/all";
-
+import { readRegisteredProviderEntries } from "./custom-providers";
 import { probeEndpoint } from "./endpoint-probe";
 import { buddyModelsPath } from "./global-config";
 import { defaultAuthPath } from "./provider-auth";
@@ -49,33 +47,12 @@ export function readCustomProviderAuthStates(
   modelsPath: string = buddyModelsPath(),
   authPath: string = defaultAuthPath(),
 ): CustomProviderAuthState[] {
-  let raw: string;
-  try {
-    raw = readFileSync(modelsPath, "utf8");
-  } catch {
-    return [];
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return [];
-  }
-  const providers =
-    typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as { providers?: unknown }).providers
-      : undefined;
-  if (typeof providers !== "object" || providers === null || Array.isArray(providers)) {
-    return [];
-  }
+  const entries = readRegisteredProviderEntries(modelsPath);
+  if (!entries) return [];
 
   const auth = readStateFile<Record<string, unknown>>(authPath) ?? {};
-  const builtins = new Set<string>(getBuiltinProviders() as unknown as string[]);
   const states: CustomProviderAuthState[] = [];
-  for (const [id, entry] of Object.entries(providers as Record<string, unknown>)) {
-    if (builtins.has(id)) continue;
-    if (typeof entry !== "object" || entry === null) continue;
-    const record = entry as { baseUrl?: unknown; api?: unknown; apiKey?: unknown };
+  for (const [id, record] of Object.entries(entries)) {
     if (typeof record.baseUrl !== "string" || typeof record.api !== "string") continue;
 
     const stored = auth[id];
