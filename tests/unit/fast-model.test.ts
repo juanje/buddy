@@ -120,6 +120,11 @@ describe("resolveFastTierModel on a custom provider (FR-PROVIDER-04)", () => {
     expect(result.thinkingLevel).toBeUndefined();
   });
 
+  it("resolves to thinking off even when the caller prefers minimal", async () => {
+    const result = await resolveFastTierModel(customInstance(), runtime(), "minimal");
+    expect(result.model?.id).toBe("gateway-model");
+    expect(result.thinkingLevel).toBe("off");
+  });
 });
 
 describe("resolveDepthModel on a custom provider (FR-PROVIDER-04)", () => {

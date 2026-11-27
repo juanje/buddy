@@ -73,7 +73,7 @@ After(function (this: FastTierWorld) {
 
 Given(
   "a temp instance whose active provider is the custom provider {string}",
-  function (this: FastTierWorld, providerId: string) {
+  function (this: FastTierWorld, _providerId: string) {
     this.fastTierTmpDir = mkdtempSync(join(tmpdir(), "buddy-fast-tier-bdd-"));
   },
 );
