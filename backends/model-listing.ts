@@ -8,6 +8,7 @@ import {
   type ModelChoice,
 } from "../shared/model-catalog";
 import { type AuthType, toPiProviderId } from "../shared/provider-mapping";
+import { isCloudProvider } from "../shared/provider-constants";
 import { withTimeout } from "./with-timeout";
 
 export interface ModelRuntimeLike {
@@ -40,6 +41,20 @@ export async function listModelsForProvider(
   timeoutMs: number = PROVIDER_REQUEST_TIMEOUT_MS,
   authType?: AuthType,
 ): Promise<ModelInfo[]> {
+  // A custom provider (FR-PROVIDER-02): `getAvailable()` is pure local
+  // config — models.json — so there is no network call to bound and no
+  // curated catalog to fall back to. An empty answer is the truth; the
+  // model step's free-form input covers a model that is not listed.
+  if (!isCloudProvider(provider)) {
+    const available = await runtime.getAvailable(provider);
+    return available.map((m) => ({
+      id: m.id,
+      label: m.name ?? m.id,
+      provider,
+      recommended: false,
+    }));
+  }
+
   const piProvider = toPiProviderId(provider, authType);
   try {
     // `getAvailable` goes over the network but takes no signal, so the timeout

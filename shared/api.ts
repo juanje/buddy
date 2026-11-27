@@ -26,10 +26,14 @@ export interface PromptOptions {
   images?: Array<{ type: "image"; data: string; mimeType: string }>;
 }
 
+/** The built-in cloud providers. Any other id is a custom provider registered in ~/.buddy/models.json (FR-PROVIDER-02). */
+export type CloudProviderId = "anthropic" | "openai" | "google";
+
 // FR-SETUP-01/02: first-run wizard configuration.
 export interface SetupConfig {
   rootDir: string;
-  provider: "anthropic" | "openai" | "google" | "custom";
+  /** A cloud provider id or a custom provider id from models.json — it already is the Pi provider id (FR-PROVIDER-02). */
+  provider: CloudProviderId | (string & {});
   model: string;
   language?: "es" | "en";
   name?: string;
@@ -109,6 +113,22 @@ export type CustomProviderImportResult =
   | { ok: false; error: string };
 
 export type SetupProviderId = SetupConfig["provider"];
+
+/** One selectable provider in Settings and the wizard (FR-PROVIDER-02). */
+export interface ProviderListEntry {
+  /** Buddy provider id: a cloud id or a custom provider id from models.json. */
+  id: SetupProviderId;
+  /** A custom provider's display name from models.json; cloud providers are labelled in the frontend. */
+  label?: string;
+  kind: "cloud" | "custom";
+  /** Cloud: a credential is configured. A custom provider is configured by registration itself. */
+  hasAuth: boolean;
+}
+
+/** The provider list the Settings dropdown is built from (FR-PROVIDER-02). */
+export interface ProviderListResult {
+  providers: ProviderListEntry[];
+}
 
 /**
  * OAuth login result (FR-SETUP-05).
@@ -246,6 +266,8 @@ export interface WorkerAPI {
   cancelOAuthLogin(): Promise<void>;
   /** List models available for a provider (live SDK, curated fallback). */
   listModels(provider: SetupConfig["provider"]): Promise<ModelInfo[]>;
+  /** The selectable provider list: authenticated cloud providers + registered custom providers (FR-PROVIDER-02). */
+  listProviders(): Promise<ProviderListResult>;
   /** Which providers have configured credentials. */
   getAuthStatus(): Promise<AuthStatusResult>;
   /**
@@ -321,6 +343,7 @@ export type SetupWorkerAPI = Pick<
   | "answerOAuthPrompt"
   | "cancelOAuthLogin"
   | "listModels"
+  | "listProviders"
   | "getAuthStatus"
   | "runSetup"
 >;

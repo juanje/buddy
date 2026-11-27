@@ -38,6 +38,7 @@ import {
   validateLocation,
 } from "./location";
 import { buildAuthStatus } from "./auth-status";
+import { buildProviderList } from "./provider-list";
 import { runOAuthHealthChecks } from "./auth-health";
 import { listModelsForProvider } from "./model-listing";
 import { resolveSessionModel } from "./model-switch";
@@ -403,6 +404,12 @@ export async function main(deps: WorkerDeps = {}): Promise<void> {
       },
       async getAuthStatus() {
         return buildAuthStatus(await modelRuntimeReady, { needsReauthProviders: reauthProviders });
+      },
+      async listProviders() {
+        // FR-PROVIDER-02: the Settings dropdown is built from this list, not
+        // from the model list.
+        const status = await this.getAuthStatus();
+        return buildProviderList(status);
       },
       async runSetup(config, mode = "create") {
         // FR-SETUP-11: the wizard gates on this too, but the worker decides.

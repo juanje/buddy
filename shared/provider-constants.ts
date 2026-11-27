@@ -9,3 +9,11 @@ export const DEFAULT_SETUP_PROVIDER: SetupProviderId = "openai";
 export function supportsOAuth(provider: SetupProviderId): boolean {
   return provider === "openai" || provider === "anthropic";
 }
+
+/** The built-in cloud providers. */
+export const CLOUD_PROVIDER_IDS: readonly CloudProviderId[] = ["anthropic", "openai", "google"];
+
+/** False for a custom provider id registered in models.json (FR-PROVIDER-02). */
+export function isCloudProvider(provider: string): provider is CloudProviderId {
+  return (CLOUD_PROVIDER_IDS as readonly string[]).includes(provider);
+}

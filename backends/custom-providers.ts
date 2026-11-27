@@ -300,3 +300,49 @@ async function refreshAndVerify(
 export function readModelsJsonFile(path: string): string {
   return readFileSync(path, "utf8");
 }
+
+/** A custom provider registered in a models.json file (FR-PROVIDER-02). */
+export interface RegisteredCustomProvider {
+  id: string;
+  /** The provider's display name from models.json, when it has one. */
+  name?: string;
+}
+
+/**
+ * The custom providers registered in a models.json file — pure local config,
+ * no runtime and no network. Ids that collide with a Pi built-in are never
+ * listed: a hand edit could reintroduce one, and offering it as a custom
+ * provider would re-attach the built-in's remote catalog.
+ */
+export function listRegisteredCustomProviders(modelsPath: string): RegisteredCustomProvider[] {
+  let raw: string;
+  try {
+    raw = readFileSync(modelsPath, "utf8");
+  } catch {
+    return [];
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  const providers =
+    typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as { providers?: unknown }).providers
+      : undefined;
+  if (typeof providers !== "object" || providers === null || Array.isArray(providers)) {
+    return [];
+  }
+  const builtins = new Set<string>(getBuiltinProviders() as unknown as string[]);
+  const listed: RegisteredCustomProvider[] = [];
+  for (const [id, entry] of Object.entries(providers as Record<string, unknown>)) {
+    if (builtins.has(id)) continue;
+    const name =
+      typeof entry === "object" && entry !== null && typeof (entry as { name?: unknown }).name === "string"
+        ? (entry as { name: string }).name
+        : undefined;
+    listed.push({ id, name });
+  }
+  return listed;
+}
