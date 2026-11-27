@@ -53,6 +53,8 @@ interface UnreachableWorld extends BuddyWorld {
   lastImport?: CustomProviderImportResult;
   /** The URL the mid-session scenario's provider lives at. */
   activeEndpointUrl?: string;
+  /** The baseUrl the scenario's models.json points at. */
+  expectedBaseUrl?: string;
 }
 
 /** A port number with nothing listening on it. */
@@ -85,6 +87,7 @@ function writeModelsJson(
   baseUrl: string,
   api: string = "openai-completions",
 ): void {
+  world.expectedBaseUrl = baseUrl;
   writeFileSync(
     world.sourcePath!,
     JSON.stringify({
@@ -123,7 +126,8 @@ After(function (this: UnreachableWorld) {
 });
 
 Given("a local model endpoint that is not running", async function (this: UnreachableWorld) {
-  await unusedPort(); // nothing listens here — connections are refused
+  // Nothing listens here — connections to it are refused.
+  this.scenarioPort = await unusedPort();
 });
 
 Given("a local model endpoint that never responds", async function (this: UnreachableWorld) {
@@ -239,12 +243,7 @@ Then("the import fails with an error naming the endpoint", function (this: Unrea
   assert.ok(this.lastImport, "no import ran");
   assert.ok(this.lastImport.ok === false, "import unexpectedly succeeded");
   const error = this.lastImport.ok ? "" : this.lastImport.error;
-  assert.ok(
-    this.scenarioPort !== undefined || this.activeEndpointUrl !== undefined,
-    "scenario set no endpoint",
-  );
-  const baseUrl =
-    this.activeEndpointUrl ?? `http://127.0.0.1:${this.scenarioPort}/v1`;
+  const baseUrl = this.expectedBaseUrl!;
   assert.match(
     error,
     new RegExp(baseUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
