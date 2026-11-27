@@ -40,6 +40,7 @@ interface ProviderWorld extends BuddyWorld {
   runtime?: RuntimeLike;
   dropProviderAfterImport?: boolean;
   importToken?: string;
+  importOk?: boolean;
   lastImport?: CustomProviderImportResult;
   settings?: SettingsController;
   wizard?: SetupController;
@@ -313,16 +314,14 @@ Given("the model runtime drops the provider after the import", function (this: P
 
 When("the user imports the models.json file in settings", async function (this: ProviderWorld) {
   const controller = this.settings!;
-  const ok = await controller.importCustomProviders(this.sourcePath!, this.importToken);
-  assert.equal(ok, true, "settings import was rejected");
+  this.importOk = await controller.importCustomProviders(this.sourcePath!, this.importToken);
 });
 
 When("the user imports the models.json file in the wizard's custom API path", async function (
   this: ProviderWorld,
 ) {
   const controller = wizardOf(this, () => importWorkerOverride(this));
-  const ok = await controller.importCustomProviders(this.sourcePath!, this.importToken);
-  assert.equal(ok, true, "wizard import was rejected");
+  this.importOk = await controller.importCustomProviders(this.sourcePath!, this.importToken);
 });
 
 When("the user imports a models.json file defining provider {string} again", async function (
@@ -358,9 +357,7 @@ Then("nothing is written to the buddy models file", function (this: ProviderWorl
 });
 
 Then("the import succeeds", function (this: ProviderWorld) {
-  assert.ok(this.lastImport?.ok === true || this.settings !== undefined || this.wizard !== undefined);
-  // The concrete verdict is asserted by the When steps that called the
-  // controller; direct-import scenarios assert it here.
+  if (this.importOk !== undefined) assert.equal(this.importOk, true);
   if (this.lastImport) assert.equal(this.lastImport.ok, true);
 });
 
@@ -391,9 +388,11 @@ Then("the model runtime lists the provider and its models", async function (this
   assert.ok(available.some((m) => m.id === "test-model"));
 });
 
-Then("the wizard can proceed to the model step", async function (this: ProviderWorld) {
+Then("the wizard can proceed to the model step", function (this: ProviderWorld) {
   const controller = wizardOf(this, () => importWorkerOverride(this));
-  await controller.loadModels();
+  assert.equal(controller.read(controller.authReady), true);
+  assert.equal(controller.read(controller.canProceed), true);
+  controller.next();
   assert.equal(controller.read(controller.step), "model");
 });
 
@@ -412,7 +411,12 @@ Then("the merged provider entry carries a placeholder apiKey", function (this: P
 });
 
 Then("nothing is stored in the buddy auth file", function (this: ProviderWorld) {
-  assert.equal(statSync(this.authPath!, { throwIfNoEntry: false }), undefined);
+  // The runtime may legitimately create auth.json when it loads; the rule is
+  // that Buddy never fabricates an *entry* for a keyless provider.
+  if (statSync(this.authPath!, { throwIfNoEntry: false })) {
+    const auth = JSON.parse(readFileSync(this.authPath!, "utf8"));
+    assert.equal("custom" in auth, false);
+  }
 });
 
 Then("the merged provider entry carries the local-server compat defaults", async function (
@@ -423,9 +427,16 @@ Then("the merged provider entry carries the local-server compat defaults", async
   assert.deepEqual(merged.providers.custom.compat, LOCAL_SERVER_COMPAT);
 });
 
-Then("the import fails with the runtime's error", function (this: ProviderWorld) {
-  assert.ok(this.lastImport && this.lastImport.ok === false);
-  assert.match(this.lastImport.error, /malformed provider config/);
+Then("the import fails with the runtime's error", async function (this: ProviderWorld) {
+  if (this.importOk !== undefined) assert.equal(this.importOk, false);
+  if (this.lastImport) {
+    assert.ok(this.lastImport.ok === false);
+    assert.match(this.lastImport.error, /malformed provider config/);
+  }
+  if (this.settings) {
+    const { get } = await import("svelte/store");
+    assert.match(get(this.settings.customImportError) ?? "", /malformed provider config/);
+  }
 });
 
 When("a session is started with the registered provider and model", async function (

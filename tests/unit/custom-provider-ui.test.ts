@@ -62,7 +62,7 @@ describe("settings controller custom provider import (FR-PROVIDER-01)", () => {
 });
 
 describe("setup wizard custom provider import (FR-PROVIDER-01)", () => {
-  function wizardController(importResult: { ok: true; providers: string[] } | { ok: false; error: string }) {
+  async function wizardController(importResult: { ok: true; providers: string[] } | { ok: false; error: string }) {
     const controller = createSetupController(
       makeSetupWorkerFake({
         importCustomProviders: async () => importResult,
@@ -71,15 +71,18 @@ describe("setup wizard custom provider import (FR-PROVIDER-01)", () => {
     );
     // Walk to the provider step the way the wizard does.
     controller.selectLanguage("en");
-    controller.setPersonalization("Ana");
     controller.next(); // welcome
-    controller.checkPrerequisites();
-    controller.next(); // prerequisites → location
+    controller.setPersonalization("Ana");
+    controller.next(); // personalization → prerequisites
+    await controller.checkPrerequisites();
+    controller.next(); // prerequisites → location (git installed skips it)
+    await controller.pickLocation("/tmp/buddy");
+    controller.next(); // location → provider
     return controller;
   }
 
   it("marks the provider step ready after a successful import", async () => {
-    const controller = wizardController({ ok: true, providers: ["custom"] });
+    const controller = await wizardController({ ok: true, providers: ["custom"] });
     await controller.importCustomProviders("/tmp/models.json");
     expect(get(controller.authReady)).toBe(true);
     expect(get(controller.customImportError)).toBeUndefined();
@@ -89,7 +92,7 @@ describe("setup wizard custom provider import (FR-PROVIDER-01)", () => {
   });
 
   it("keeps the gate closed and shows the error when the import fails", async () => {
-    const controller = wizardController({ ok: false, error: "The file is not valid JSON." });
+    const controller = await wizardController({ ok: false, error: "The file is not valid JSON." });
     await controller.importCustomProviders("/tmp/models.json");
     expect(get(controller.authReady)).toBe(false);
     expect(get(controller.customImportError)).toMatch(/valid JSON/);

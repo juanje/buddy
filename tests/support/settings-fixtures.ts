@@ -31,6 +31,7 @@ export function buildMockWorker(overrides: Partial<SettingsWorkerAPI> = {}): Set
     }),
     loginOAuth: async () => ({ success: true }),
     configureProviderKey: async () => ({ valid: true }),
+    importCustomProviders: async () => ({ ok: false, error: "not exercised" }),
     loadJiraConfig: async () => undefined,
     saveJiraConfig: async () => {},
     testJiraConnection: async () => ({ ok: true }),
