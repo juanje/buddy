@@ -10,9 +10,13 @@ import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { resolveDepthModel, resolveFastTierModel } from "../../backends/fast-model";
 import { writePiSettings } from "../../shared/pi-settings";
 
-function runtimeWith(
-  models: Array<{ id: string; provider: string }>,
-): ModelRuntime {
+interface RuntimeModel {
+  id: string;
+  provider: string;
+  thinkingLevelMap?: Partial<Record<string, string | null>>;
+}
+
+function runtimeWith(models: RuntimeModel[]): ModelRuntime {
   return {
     getModel: (provider: string, id: string) =>
       models.find((m) => m.provider === provider && m.id === id),
@@ -71,6 +75,80 @@ describe("resolveFastTierModel", () => {
     );
     expect(result.model).toBeUndefined();
     expect(result.thinkingLevel).toBe("off");
+  });
+});
+
+describe("resolveFastTierModel on a custom provider (FR-PROVIDER-04)", () => {
+  const dirs: string[] = [];
+
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  function customInstance(): string {
+    const root = mkdtempSync(join(tmpdir(), "fast-model-custom-"));
+    dirs.push(root);
+    writePiSettings(root, { provider: "custom", model: "gateway-model" });
+    return root;
+  }
+
+  const runtime = (thinkingLevelMap?: RuntimeModel["thinkingLevelMap"]) =>
+    runtimeWith([{ id: "gateway-model", provider: "custom", thinkingLevelMap }]);
+
+  it("resolves to the configured model with thinking off", async () => {
+    const result = await resolveFastTierModel(customInstance(), runtime());
+    expect(result.model?.id).toBe("gateway-model");
+    expect(result.model?.provider).toBe("custom");
+    expect(result.thinkingLevel).toBe("off");
+  });
+
+  it("falls back to low when the thinkingLevelMap maps off to null", async () => {
+    const result = await resolveFastTierModel(
+      customInstance(),
+      runtime({ off: null, low: "low" }),
+    );
+    expect(result.model?.id).toBe("gateway-model");
+    expect(result.thinkingLevel).toBe("low");
+  });
+
+  it("sets no thinking override when neither off nor low is supported", async () => {
+    const result = await resolveFastTierModel(
+      customInstance(),
+      runtime({ off: null, low: null }),
+    );
+    expect(result.model?.id).toBe("gateway-model");
+    expect(result.thinkingLevel).toBeUndefined();
+  });
+
+});
+
+describe("resolveDepthModel on a custom provider (FR-PROVIDER-04)", () => {
+  const dirs: string[] = [];
+
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  function customInstance(): string {
+    const root = mkdtempSync(join(tmpdir(), "depth-model-custom-"));
+    dirs.push(root);
+    writePiSettings(root, { provider: "custom", model: "gateway-model" });
+    return root;
+  }
+
+  const runtime = runtimeWith([{ id: "gateway-model", provider: "custom" }]);
+
+  it("uses the configured model with thinking off at depths 1 and 2", async () => {
+    const root = customInstance();
+    for (const depth of [1, 2]) {
+      const result = await resolveDepthModel(depth, root, runtime);
+      expect(result).toEqual({ model: runtime.getModel("custom", "gateway-model"), thinkingLevel: "off" });
+    }
+  });
+
+  it("leaves depth 3 on the configured model with default thinking", async () => {
+    const result = await resolveDepthModel(3, customInstance(), runtime);
+    expect(result).toEqual({});
   });
 });
 
