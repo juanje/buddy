@@ -39,6 +39,8 @@ interface ProviderWorld extends BuddyWorld {
   endpointRequests?: Array<{ url: string; authorization?: string }>;
   runtime?: RuntimeLike;
   dropProviderAfterImport?: boolean;
+  /** FR-PROVIDER-02: wrap the runtime so getAvailable returns nothing. */
+  noModelsForProvider?: boolean;
   importToken?: string;
   importOk?: boolean;
   lastImport?: CustomProviderImportResult;
@@ -142,11 +144,11 @@ async function startEndpoint(world: ProviderWorld): Promise<void> {
   world.endpointRequests = requests;
 }
 
-function validModelsJson(world: ProviderWorld): string {
+function validModelsJson(world: ProviderWorld, id = "custom"): string {
   return JSON.stringify(
     {
       providers: {
-        custom: {
+        [id]: {
           name: "Local gateway",
           baseUrl: `http://127.0.0.1:${world.endpointPort}/v1`,
           api: "openai-completions",
@@ -170,10 +172,15 @@ async function runtimeOf(world: ProviderWorld): Promise<RuntimeLike> {
     });
     world.runtime = world.dropProviderAfterImport
       ? wrapDroppingRuntime(real)
-      : (real as unknown as RuntimeLike);
+      : world.noModelsForProvider
+        ? wrapEmptyRuntime(real)
+        : (real as unknown as RuntimeLike);
   }
   return world.runtime;
 }
+
+export { runtimeOf };
+export type { RuntimeLike };
 
 /** Runtime double for the "runtime drops the provider" scenario. */
 function wrapDroppingRuntime(real: unknown): RuntimeLike {
@@ -182,6 +189,17 @@ function wrapDroppingRuntime(real: unknown): RuntimeLike {
     refresh: base.refresh.bind(real),
     getError: () => "Provider 'custom' was dropped: malformed provider config",
     getProviders: () => [],
+    getAvailable: async () => [],
+  };
+}
+
+/** Runtime double for "the runtime lists no models" (FR-PROVIDER-02). */
+function wrapEmptyRuntime(real: unknown): RuntimeLike {
+  const base = real as RuntimeLike;
+  return {
+    refresh: base.refresh.bind(real),
+    getError: base.getError.bind(real),
+    getProviders: base.getProviders.bind(real),
     getAvailable: async () => [],
   };
 }
@@ -229,6 +247,20 @@ function importWorkerOverride(world: ProviderWorld) {
         runtime: await runtimeOf(world),
       });
     },
+    // FR-PROVIDER-02: the wizard and Settings surfaces this file's scenarios
+    // share must answer model and provider listings from the real backend,
+    // not from the mock worker's curated catalog.
+    async listModels(provider: string) {
+      const { listModelsForProvider } = await import("../../backends/model-listing");
+      return listModelsForProvider(await runtimeOf(world), provider as never);
+    },
+    async listProviders() {
+      const { buildProviderList } = await import("../../backends/provider-list");
+      return buildProviderList(
+        { providers: [{ piProviderId: "anthropic", buddyProvider: "anthropic", hasAuth: true }] },
+        { modelsPath: world.modelsPath },
+      );
+    },
   } as Record<string, unknown>;
 }
 
@@ -248,10 +280,10 @@ Given("a temp buddy config directory", function (this: ProviderWorld) {
 
 Given("a models.json file defining provider {string} at a local test endpoint", async function (
   this: ProviderWorld,
-  _id: string,
+  id: string,
 ) {
   await startEndpoint(this);
-  writeFileSync(this.sourcePath!, validModelsJson(this));
+  writeFileSync(this.sourcePath!, validModelsJson(this, id));
 });
 
 Given("the general settings panel is open", async function (this: ProviderWorld) {
