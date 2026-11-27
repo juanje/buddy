@@ -66,15 +66,19 @@ function readJson(path: string): Record<string, unknown> {
 async function importFile(
   ctx: Ctx,
   raw: string,
-  options: { token?: string; runtime?: ReturnType<typeof makeRuntime> } = {},
+  options: { token?: string; runtime?: ReturnType<typeof makeRuntime>; lookupFn?: never } = {},
 ) {
   return importCustomProvidersFile(raw, {
     token: options.token,
     modelsPath: ctx.modelsPath,
     authPath: ctx.authPath,
     runtime: options.runtime ?? makeRuntime({ providers: ["custom"] }),
+    lookupFn: options.lookupFn ?? undefined,
   });
 }
+
+/** DNS double: every hostname resolves to a public address. */
+const publicLookup = async () => ["203.0.113.10"];
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -228,7 +232,12 @@ describe("FR-PROVIDER-01 local servers and runtime refresh", () => {
   it("does not apply local-server compat defaults to a hosted gateway", async () => {
     const ctx = setup();
     dirs.push(ctx.dir);
-    const result = await importFile(ctx, validFile("https://gateway.example.com/v1"));
+    const result = await importCustomProvidersFile(validFile("https://gateway.example.com/v1"), {
+      modelsPath: ctx.modelsPath,
+      authPath: ctx.authPath,
+      runtime: makeRuntime({ providers: ["custom"] }),
+      lookupFn: publicLookup,
+    });
     expect(result.ok).toBe(true);
     const merged = readJson(ctx.modelsPath).providers as Record<string, { compat?: unknown }>;
     expect(merged.custom.compat).toBeUndefined();
