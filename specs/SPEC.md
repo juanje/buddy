@@ -3164,6 +3164,17 @@ blocker. The question to settle before revisiting is whether any local model
 completes a depth-1 consolidation without corrupting the brain. See decision 6
 in `docs/app-design-principles.md`.
 
+**Deferred with it: the local-server registration flow.** A provider for a
+local server registers like any other custom provider — by importing a
+models.json, with the local-server `compat` defaults applied automatically for
+loopback/LAN base URLs and `contextWindow` enforced at validation. The richer
+hand-creation flow stays deferred with the local-model gate: models listed
+live from the endpoint's `/models`, `context_length` from that response
+seeding `contextWindow` (asked explicitly when absent — the SDK default of
+128k causes phantom writes on models with effective quality windows of
+32k–40k), and `compat.thinkingFormat` set per reasoning model family
+(`"qwen"` for Ollama, `"qwen-chat-template"` for vLLM/local servers).
+
 **Aug 2026 eval update.** Three interactive sessions + six consolidation runs
 with harness fixes shipped since Jul 29. Key findings:
 
@@ -3393,7 +3404,6 @@ Further context on local-model evaluation methodology and findings:
 - **When** the user selects provider and model — in the wizard after import, or in Settings
 - **Then** custom providers appear in the provider dropdown alongside the cloud providers, and their models are listed from models.json — for a custom provider `getAvailable()` is pure local config, so there is no network call and no curated-catalog fallback
 - **And** a free-form model id is accepted when the desired model is not listed — the input `ModelStep.svelte` already implements is kept for this purpose
-- **And (local servers)** models are listed live from the endpoint when it answers `/models`; `context_length` in that response seeds the model's `contextWindow`, and when it is absent the user is asked explicitly — the SDK default of 128k causes phantom writes on models with effective quality windows of 32k–40k. For reasoning-capable Qwen models, `compat.thinkingFormat` is set per family (`"qwen"` for Ollama, `"qwen-chat-template"` for vLLM/local servers)
 - **And** the custom provider id is carried everywhere a Buddy provider id goes: `SetupConfig["provider"]` stops being a closed union of four, and `config.json`, `modelByProvider`, `changeModel`, `writePiSettings` and the wizard all accept the id as-is — it already is the Pi provider id
 - **And** the Settings provider dropdown is built from the provider list (authenticated cloud providers + registered custom providers), not derived from the model list, closing the known defect in FR-SETTINGS-03
 - **And** the last selected model per custom provider is remembered (`modelByProvider`), as for cloud providers
