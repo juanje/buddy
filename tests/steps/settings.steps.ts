@@ -72,6 +72,13 @@ function buildWorker(this: SettingsWorld): SettingsWorkerAPI {
         },
       ],
     }),
+    listProviders: async () => ({
+      providers: [...this.authedProviders].map((id) => ({
+        id,
+        kind: "cloud" as const,
+        hasAuth: true,
+      })),
+    }),
     loginOAuth: async (provider) => {
       this.oauthLoginCalls.push(provider);
       this.authedProviders.add(provider);

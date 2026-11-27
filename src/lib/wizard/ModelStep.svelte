@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { SetupController } from "../setup-controller";
   import { tierDescription, t } from "../i18n";
+  import { isCloudProvider } from "../../../shared/provider-constants";
   import "./wizard-shared.css";
 
   let {
@@ -53,7 +54,24 @@
       </button>
     {/each}
   </div>
-{:else if $provider === "custom"}
+  {#if $provider && !isCloudProvider($provider)}
+    <!-- FR-PROVIDER-02: the free-form id field is also shown beside the
+         listed models — the desired model may not be in models.json. -->
+    <label class="field">
+      <span>{$t.modelCustomLabel}</span>
+      <input
+        type="text"
+        spellcheck="false"
+        value={$model ?? ""}
+        oninput={(e) => controller.selectModel(e.currentTarget.value)}
+      />
+    </label>
+    <p class="muted">{$t.modelCustomHint}</p>
+  {/if}
+{:else if $provider && !isCloudProvider($provider)}
+  <!-- FR-PROVIDER-02: a custom provider's model id can be typed free-form
+       when the desired model is not listed — models.json is the source, and
+       the user may know an id it does not contain. -->
   <label class="field">
     <span>{$t.modelCustomLabel}</span>
     <input

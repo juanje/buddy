@@ -33,7 +33,6 @@ export type LocaleStrings = {
   providerAnthropic: string;
   providerOpenai: string;
   providerGoogle: string;
-  providerCustom: string;
   apiKeyLabel: string;
   baseUrlLabel: string;
   apiKeyValidate: string;
@@ -248,7 +247,6 @@ export const es: LocaleStrings = {
   providerAnthropic: "Anthropic (Claude)",
   providerOpenai: "OpenAI (GPT)",
   providerGoogle: "Google (Gemini)",
-  providerCustom: "Compatible con OpenAI (local u otro)",
   apiKeyLabel: "Clave de API",
   baseUrlLabel: "URL del servicio",
   apiKeyValidate: "Validar y continuar",

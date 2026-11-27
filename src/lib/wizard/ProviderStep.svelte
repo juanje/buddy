@@ -18,6 +18,7 @@
   } = $props();
 
   const provider = $derived(controller.provider);
+  const customProviders = $derived(controller.customProviders);
   const needsBaseUrl = $derived(controller.needsBaseUrl);
   const keyCheck = $derived(controller.keyCheck);
   const validatingKey = $derived(controller.validatingKey);
@@ -96,7 +97,23 @@
   {/each}
 </div>
 
-{#if $provider}
+{#if $customProviders.length > 0}
+  <!-- FR-PROVIDER-02: providers registered by import appear alongside the
+       cloud providers. Selecting one needs no credential step — registration
+       configured it — so the auth form below is not shown for them. -->
+  <div class="providers custom-providers">
+    {#each $customProviders as p (p.id)}
+      <button
+        class:selected={$provider === p.id}
+        onclick={() => controller.selectProvider(p.id)}
+      >
+        {p.label ?? p.id}
+      </button>
+    {/each}
+  </div>
+{/if}
+
+{#if $provider && !$customProviders.some((p) => p.id === $provider)}
   <ProviderAuthForm
     provider={$provider}
     showApiKey={$showApiKey}
@@ -157,6 +174,9 @@
   .providers button.selected {
     border-color: var(--accent);
     outline: 2px solid var(--accent);
+  }
+  .custom-providers {
+    margin-top: 8px;
   }
   .actions {
     margin-top: 12px;

@@ -34,6 +34,8 @@ export function makeSetupWorkerFake(overrides: Partial<SetupWorkerAPI>): SetupWo
     loginOAuth: overrides.loginOAuth ?? notExercised("loginOAuth"),
     answerOAuthPrompt: overrides.answerOAuthPrompt ?? notExercised("answerOAuthPrompt"),
     cancelOAuthLogin: overrides.cancelOAuthLogin ?? notExercised("cancelOAuthLogin"),
+    listProviders:
+      overrides.listProviders ?? notExercised("listProviders"),
     listModels: overrides.listModels ?? (async (provider) => catalogModelsFor(provider)),
     getAuthStatus: overrides.getAuthStatus ?? notExercised("getAuthStatus"),
     runSetup: overrides.runSetup ?? notExercised("runSetup"),

@@ -21,6 +21,11 @@ export function buildMockWorker(overrides: Partial<SettingsWorkerAPI> = {}): Set
     updateConfig: async () => {},
     changeModel: async () => {},
     listModels: async (provider) => catalogModelsFor(provider),
+    // Coherent with this fake's default auth status: anthropic signed in.
+    // Scenarios that override getAuthStatus override this too.
+    listProviders: async () => ({
+      providers: [{ id: "anthropic", kind: "cloud" as const, hasAuth: true }],
+    }),
     getUsage: async () => DEFAULT_USAGE,
     getAuthStatus: async () => ({
       providers: [

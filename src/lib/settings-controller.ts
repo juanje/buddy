@@ -9,6 +9,8 @@ import type {
   KeyCheck,
   ModelInfo,
   OAuthLoginResult,
+  ProviderListEntry,
+  ProviderListResult,
   SetupConfig,
   UsageReport,
 } from "../../shared/api";
@@ -18,6 +20,7 @@ import { resolveJiraErrorSuggestion } from "../../shared/jira-error-suggestions"
 import { resolveSlackErrorSuggestion } from "../../shared/slack-error-suggestions";
 import { getLocale, setLocale, t, type AppLocale } from "./i18n";
 import { isApiKeyOnlyProvider } from "./provider-setup";
+import { isCloudProvider } from "../../shared/provider-constants";
 import { jiraErrorMessagesFromLocale } from "../../backends/connectors/jira-result";
 import { slackErrorMessagesFromLocale } from "../../backends/connectors/slack-result";
 
@@ -34,6 +37,8 @@ export interface SettingsWorkerAPI {
   ): Promise<KeyCheck>;
   /** Import custom provider definitions from a models.json file (FR-PROVIDER-01). */
   importCustomProviders(modelsJsonPath: string, token?: string): Promise<CustomProviderImportResult>;
+  /** The selectable provider list (FR-PROVIDER-02). */
+  listProviders(): Promise<ProviderListResult>;
   getUsage(): Promise<UsageReport>;
   loadJiraConfig(): Promise<ConnectorConfig | undefined>;
   saveJiraConfig(config: ConnectorConfig): Promise<void>;
@@ -79,6 +84,8 @@ export interface SettingsController {
   activeTab: Readable<SettingsTabId>;
   config: Readable<SettingsDisplayConfig>;
   models: Readable<ModelInfo[]>;
+  /** The dropdown options: authenticated cloud + registered custom providers (FR-PROVIDER-02). */
+  providerOptions: Readable<ProviderListEntry[]>;
   loadingModels: Readable<boolean>;
   addingProvider: Readable<boolean>;
   authProvider: Readable<SettingsProviderId | undefined>;
@@ -131,13 +138,17 @@ export interface SettingsController {
   formatCost(amount: number): string;
 }
 
+/**
+ * Label for a provider id. Cloud providers get their localized name; a
+ * custom provider's display name comes from the provider list, so here it
+ * falls back to the id itself (FR-PROVIDER-02).
+ */
 export function providerLabel(
   provider: SetupConfig["provider"],
   labels: {
     providerAnthropic: string;
     providerOpenai: string;
     providerGoogle: string;
-    providerCustom: string;
   },
 ): string {
   switch (provider) {
@@ -147,8 +158,8 @@ export function providerLabel(
       return labels.providerOpenai;
     case "google":
       return labels.providerGoogle;
-    case "custom":
-      return labels.providerCustom;
+    default:
+      return provider;
   }
 }
 
@@ -172,23 +183,27 @@ async function loadAuthenticatedModels(
   worker: SettingsWorkerAPI,
 ): Promise<{
   models: ModelInfo[];
+  providerOptions: ProviderListEntry[];
   unauthenticated: SettingsProviderId[];
   reauth: SettingsProviderId[];
 }> {
   const status = await worker.getAuthStatus();
+  // The dropdown is built from the provider list — authenticated cloud
+  // providers plus registered custom providers — not derived from the model
+  // list (FR-PROVIDER-02, closing FR-SETTINGS-03's known defect).
+  const providerOptions = (await worker.listProviders()).providers;
   const reauth = status.providers
     .filter((p) => p.needsReauth)
     .map((p) => p.buddyProvider)
-    .filter((p): p is SettingsProviderId => p !== "custom");
+    .filter((p): p is SettingsProviderId => isCloudProvider(p));
   const authed = new Set(
     status.providers.filter((p) => p.hasAuth).map((p) => p.buddyProvider),
   );
   const unauthenticated = ADD_PROVIDER_CANDIDATES.filter(
     (p) => !authed.has(p) || reauth.includes(p),
   );
-  const providers = [...authed].filter((p): p is SettingsProviderId => p !== "custom");
-  const lists = await Promise.all(providers.map((provider) => worker.listModels(provider)));
-  return { models: lists.flat(), unauthenticated, reauth };
+  const lists = await Promise.all(providerOptions.map((entry) => worker.listModels(entry.id)));
+  return { models: lists.flat(), providerOptions, unauthenticated, reauth };
 }
 
 export function createSettingsController(options: {
@@ -201,6 +216,7 @@ export function createSettingsController(options: {
   const activeTab: Writable<SettingsTabId> = writable("general");
   const config = writable<SettingsDisplayConfig>(toDisplay(options.getConfig(), options.version));
   const models = writable<ModelInfo[]>([]);
+  const providerOptions = writable<ProviderListEntry[]>([]);
   const loadingModels = writable(false);
   const addingProvider = writable(false);
   const authProvider = writable<SettingsProviderId | undefined>(undefined);
@@ -243,6 +259,7 @@ export function createSettingsController(options: {
     try {
       const result = await loadAuthenticatedModels(options.worker);
       models.set(result.models);
+      providerOptions.set(result.providerOptions);
       unauthenticatedProviders.set(result.unauthenticated);
       reauthProviders.set(result.reauth);
     } finally {
@@ -265,6 +282,7 @@ export function createSettingsController(options: {
     activeTab,
     config,
     models,
+    providerOptions,
     loadingModels,
     addingProvider,
     authProvider,

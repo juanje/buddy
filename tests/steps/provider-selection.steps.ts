@@ -79,6 +79,9 @@ function backendOverride(world: SelectionWorld): Record<string, unknown> {
       const { listModelsForProvider } = await import("../../backends/model-listing");
       return listModelsForProvider(await runtimeOf(world as never), provider as never);
     },
+    async getAuthStatus() {
+      return AUTHED_ANTHROPIC;
+    },
     async listProviders(): Promise<ProviderListResult> {
       const { buildProviderList } = await import("../../backends/provider-list");
       return buildProviderList(AUTHED_ANTHROPIC, { modelsPath: world.modelsPath });
@@ -123,9 +126,22 @@ Given("the general settings panel is wired to the provider backend", async funct
     onConfigChange: () => {},
     version: "0.1.0",
   });
-  this.settings.openSettings();
-  await new Promise((r) => setTimeout(r, 0));
+  await openAndSettle(this.settings);
 });
+
+/**
+ * Open the panel and wait for its model/provider refresh to finish. The
+ * refresh talks to the real backend, and creating the ModelRuntime takes
+ * longer than one macrotask — reading the stores after a single tick would
+ * see the previous refresh's answers.
+ */
+async function openAndSettle(controller: SettingsController): Promise<void> {
+  controller.openSettings();
+  for (let i = 0; i < 500 && get(controller.loadingModels); i++) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  await new Promise((r) => setTimeout(r, 0));
+}
 
 Given("the provider {string} is registered", async function (this: SelectionWorld, id: string) {
   assert.ok(this.sourcePath, "no models.json source in the world");
@@ -177,8 +193,7 @@ When("the user finishes the wizard", async function (this: SelectionWorld) {
 When("the user reopens the settings panel", async function (this: SelectionWorld) {
   const controller = this.settings!;
   controller.closeSettings();
-  controller.openSettings();
-  await new Promise((r) => setTimeout(r, 0));
+  await openAndSettle(controller);
 });
 
 When(

@@ -17,6 +17,7 @@
   const open = $derived(controller.open);
   const config = $derived(controller.config);
   const models = $derived(controller.models);
+  const providerOptions = $derived(controller.providerOptions);
   const loadingModels = $derived(controller.loadingModels);
   const addingProvider = $derived(controller.addingProvider);
   const authProvider = $derived(controller.authProvider);
@@ -60,9 +61,15 @@
   let apiKeyInput = $state("");
   let baseUrlInput = $state("");
 
+  // FR-PROVIDER-02: the dropdown is built from the provider list
+  // (authenticated cloud + registered custom providers), not from the model
+  // list — a registered provider whose models cannot be listed still gets
+  // its <option>, instead of the browser falling back to the first one.
   const authenticatedProviders = $derived(
-    [...new Set($models.map((m) => m.provider))] as SettingsProviderId[],
+    $providerOptions.map((p) => p.id) as SettingsProviderId[],
   );
+  const providerDisplayName = (id: SettingsProviderId): string =>
+    $providerOptions.find((p) => p.id === id)?.label ?? providerLabel(id, $t);
   const modelsForCurrentProvider = $derived(
     $models.filter((m) => m.provider === $config.provider),
   );
@@ -223,11 +230,11 @@
             {:else if authenticatedProviders.length > 0}
               <select onchange={onProviderChange}>
                 {#each authenticatedProviders as p (p)}
-                  <option value={p} selected={p === $config.provider}>{providerLabel(p, $t)}</option>
+                  <option value={p} selected={p === $config.provider}>{providerDisplayName(p)}</option>
                 {/each}
               </select>
             {:else}
-              {providerLabel($config.provider, $t)}
+              {providerDisplayName($config.provider)}
             {/if}
             {#if currentProviderNeedsReauth && !$addingProvider}
               <p class="auth-required expired">{$t.settingsTokenExpired}</p>
@@ -242,7 +249,7 @@
               <p class="auth-required">
                 {$t.settingsAuthRequired.replace(
                   "{provider}",
-                  providerLabel($config.provider, $t),
+                  providerDisplayName($config.provider),
                 )}
               </p>
               <button

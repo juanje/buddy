@@ -9,12 +9,8 @@ import { get } from "svelte/store";
 
 import { createSettingsController, providerLabel } from "../../src/lib/settings-controller";
 import { buildMockWorker, DEFAULT_TEST_CONFIG } from "../support/settings-fixtures";
-import type {
-  ModelInfo,
-  ProviderListResult,
-  SetupConfig,
-  SettingsWorkerAPI,
-} from "../../shared/api";
+import type { ModelInfo, ProviderListResult, SetupConfig } from "../../shared/api";
+import type { SettingsWorkerAPI } from "../../src/lib/settings-controller";
 
 const ENMAAS_MODELS: ModelInfo[] = [{ id: "test-model", label: "Test Model", provider: "enmaas" }];
 

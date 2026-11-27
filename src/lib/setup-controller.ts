@@ -6,6 +6,7 @@ import { derived, get, writable, type Readable } from "svelte/store";
 import { recommendedModelFor } from "../../shared/model-catalog";
 import { DEFAULT_LANGUAGE } from "../../shared/defaults";
 import { fromPiProviderId } from "../../shared/provider-mapping";
+import { CLOUD_PROVIDER_IDS, isCloudProvider } from "../../shared/provider-constants";
 import { DEFAULT_SETUP_PROVIDER, isApiKeyOnlyProvider } from "./provider-setup";
 import type { AppLocale } from "./i18n";
 import type {
@@ -14,6 +15,7 @@ import type {
   ModelInfo,
   OAuthUIEvent,
   PrereqStatus,
+  ProviderListEntry,
   SetupConfig,
   SetupWorkerAPI,
 } from "../../shared/api";
@@ -55,6 +57,8 @@ export interface SetupController {
   oauthPrompt: Readable<OAuthUIEvent | undefined>;
   /** Error text for a failed custom-provider import (FR-PROVIDER-01). */
   customImportError: Readable<string | undefined>;
+  /** Custom providers registered so far, offered for selection (FR-PROVIDER-02). */
+  customProviders: Readable<ProviderListEntry[]>;
 
   read<T>(store: Readable<T>): T;
   selectLanguage(lang: AppLocale): void;
@@ -98,24 +102,30 @@ const STEP_ORDER: SetupStep[] = [
 
 const USABLE_LOCATION: ReadonlyArray<LocationCheck["status"]> = ["ok-new", "ok-empty"];
 
-const KNOWN_PROVIDERS: ReadonlyArray<ProviderId> = ["anthropic", "openai", "google", "custom"];
-
 /**
  * Map a provider id from an existing instance's `.pi/settings.json` to Buddy's
  * own provider id, for FR-SETUP-10 import.
+ *
+ * A custom provider id (FR-PROVIDER-02) is accepted as-is, but only when it
+ * is still registered — adopting settings that point at a removed provider
+ * would boot a session that cannot resolve its model.
  *
  * Hoisted out of `createSetupController` rather than left as a nested
  * function: it closed over nothing but this module-level constant, so moving
  * it changes nothing about behaviour and makes it testable without
  * constructing a controller or a worker fake.
  */
-export function resolveImportProvider(piOrBuddyProvider: string | undefined): ProviderId | undefined {
+export function resolveImportProvider(
+  piOrBuddyProvider: string | undefined,
+  registered?: ReadonlySet<string>,
+): ProviderId | undefined {
   if (!piOrBuddyProvider) return undefined;
   const fromPi = fromPiProviderId(piOrBuddyProvider);
   if (fromPi) return fromPi;
-  if (KNOWN_PROVIDERS.includes(piOrBuddyProvider as ProviderId)) {
+  if (CLOUD_PROVIDER_IDS.includes(piOrBuddyProvider as never) || piOrBuddyProvider === "custom") {
     return piOrBuddyProvider as ProviderId;
   }
+  if (registered?.has(piOrBuddyProvider)) return piOrBuddyProvider as ProviderId;
   return undefined;
 }
 
@@ -140,6 +150,7 @@ export function createSetupController(worker: SetupWorkerAPI): SetupController {
   const loadingModels = writable(false);
   const oauthPrompt = writable<OAuthUIEvent | undefined>(undefined);
   const customImportError = writable<string | undefined>(undefined);
+  const customProviders = writable<ProviderListEntry[]>([]);
 
   const needsBaseUrl = derived(provider, ($provider) => $provider === "custom");
 
@@ -234,7 +245,9 @@ export function createSetupController(worker: SetupWorkerAPI): SetupController {
     provider.set(id);
     keyCheck.set(undefined);
     oauthError.set(undefined);
-    authReady.set(false);
+    // A custom provider needs no credential step: registration in models.json
+    // configured it (token or placeholder apiKey) — FR-PROVIDER-02.
+    authReady.set(!isCloudProvider(id) ? true : false);
     showApiKey.set(isApiKeyOnlyProvider(id));
   }
 
@@ -251,10 +264,19 @@ export function createSetupController(worker: SetupWorkerAPI): SetupController {
     }
     customImportError.set(undefined);
     // The imported providers are registered and credentialed; the provider
-    // step's gate is authentication, which the import satisfied. Selection of
-    // a specific imported provider id is FR-PROVIDER-02's dynamic-id work.
-    provider.set("custom");
+    // step's gate is authentication, which the import satisfied. The first
+    // imported provider is selected so the wizard can continue straight to
+    // the model step; the user can switch to another imported provider on
+    // the provider step (FR-PROVIDER-02).
+    provider.set(result.providers[0]);
     authReady.set(true);
+    try {
+      const list = await worker.listProviders();
+      customProviders.set(list.providers.filter((p) => p.kind === "custom"));
+    } catch {
+      // The import itself succeeded; a provider-listing failure must not
+      // undo it. The cards simply stay empty until the next refresh.
+    }
     return true;
   }
 
@@ -382,14 +404,26 @@ export function createSetupController(worker: SetupWorkerAPI): SetupController {
     importMode.set(true);
 
     const settings = check.buddySettings;
-    const knownProvider = resolveImportProvider(settings?.provider);
-    if (knownProvider && settings?.model) {
+    if (!settings?.model) {
+      step.set("provider");
+      return "needs-provider";
+    }
+    let knownProvider = resolveImportProvider(settings.provider);
+    if (!knownProvider) {
+      // Not a cloud id: accepted only while still registered (FR-PROVIDER-02).
+      const registered = new Set((await worker.listProviders()).providers.map((p) => p.id));
+      knownProvider = resolveImportProvider(settings.provider, registered);
+    }
+    if (knownProvider) {
       provider.set(knownProvider);
       model.set(settings.model);
 
       const authStatus = await worker.getAuthStatus();
       const providerAuth = authStatus.providers.find((p) => p.buddyProvider === knownProvider);
-      if (providerAuth?.hasAuth) {
+      // A custom provider is configured by registration itself; a cloud
+      // provider needs a credential.
+      const usable = !isCloudProvider(knownProvider) || providerAuth?.hasAuth === true;
+      if (usable) {
         await runSetupWith({
           rootDir,
           provider: knownProvider,
@@ -461,6 +495,7 @@ export function createSetupController(worker: SetupWorkerAPI): SetupController {
     loadingModels,
     oauthPrompt,
     customImportError,
+    customProviders,
     importCustomProviders,
     read,
     selectLanguage,

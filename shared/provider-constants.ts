@@ -1,6 +1,6 @@
 // shared/provider-constants.ts — Provider setup constants (wizard + settings).
 
-import type { SetupProviderId } from "./api";
+import type { CloudProviderId, SetupProviderId } from "./api";
 
 /** Default wizard provider (ChatGPT OAuth — primary target user). */
 export const DEFAULT_SETUP_PROVIDER: SetupProviderId = "openai";
