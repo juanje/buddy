@@ -75,7 +75,12 @@ export class BuddyWorld extends World {
   /** Background: "the app is running" + "the Pi SDK session is connected". */
   connect(
     rootDir?: string,
-    options?: { force?: boolean; trackSpawn?: boolean },
+    options?: {
+      force?: boolean;
+      trackSpawn?: boolean;
+      /** FR-PROVIDER-03: where the active custom provider's endpoint lives. */
+      resolveEndpointUrl?: () => string | undefined;
+    },
   ): void {
     if (this.controller && !options?.force) return;
     this.rootDir = rootDir ?? this.rootDir ?? this.buddyDir;
@@ -123,8 +128,9 @@ export class BuddyWorld extends World {
       controllerRef?.beginTopicTransition();
     },
     onAuthError: (event) => controllerRef?.handleAuthError(event),
+    onEndpointError: (event) => controllerRef?.handleEndpointError(event),
       },
-      { lifecycle: this.lifecycle },
+      { lifecycle: this.lifecycle, resolveEndpointUrl: options?.resolveEndpointUrl },
     );
     // The session core lacks resolvePermission (it lives in the worker entry
     // point); the world records verdicts like the real RPC would deliver them.
