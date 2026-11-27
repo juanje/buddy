@@ -47,7 +47,11 @@ import { alignHttpDispatcherWithPi } from "./pi-http-dispatcher";
 import { checkPrerequisites } from "./prereqs";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { configureProviderKey, createBuddyModelRuntime } from "./provider-auth";
-import { importCustomProvidersFile, readModelsJsonFile } from "./custom-providers";
+import {
+  importCustomProvidersFile,
+  readModelsJsonFile,
+  registeredProviderBaseUrl,
+} from "./custom-providers";
 import { getDueDeferred, removeDueDeferredItems, toDeferredItemViews } from "./deferred";
 import { buildOrientationData, markOrientationDismissed } from "./orientation";
 import { fetchOneLinerFromSession } from "./orientation-one-liner";
@@ -118,6 +122,7 @@ const FRONTEND_METHODS: Record<keyof FrontendAPI, true> = {
   onTopicTransitionStart: true,
   onMaintenancePaused: true,
   onAuthError: true,
+  onEndpointError: true,
 };
 
 /**
@@ -268,6 +273,11 @@ export async function main(deps: WorkerDeps = {}): Promise<void> {
       {
         frontend: sessionFrontend,
         modelRuntime: runtime,
+        // FR-PROVIDER-03: names the endpoint when it fails mid-session.
+        // Read lazily so a model switch via Settings is picked up; for cloud
+        // providers this resolves to undefined and nothing is emitted.
+        resolveEndpointUrl: () =>
+          setupState.firstRun ? undefined : registeredProviderBaseUrl(setupState.config.provider),
         sessionAllowedPaths,
         persistentAllowedPaths: () => persistentAllowedPaths,
         usageTracker: ensureUsageTracker(),

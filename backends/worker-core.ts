@@ -8,6 +8,7 @@ import type { AgentEvent, ChatWorkerAPI, FrontendAPI, PromptOptions } from "../s
 import type { SessionLifecycle } from "./session-lifecycle";
 import type { UsageTracker } from "./usage-tracker";
 import { extractAuthErrorFromEvents, toAuthErrorEvent } from "./auth-error";
+import { isEndpointUnreachableMessage } from "./endpoint-errors";
 import { logEvent } from "./app-logger";
 
 /**
@@ -42,6 +43,12 @@ export interface WorkerCoreOptions {
   usageTracker?: UsageTracker;
   /** Buddy root dir for auth_error app log events (FR-AUTH-02). */
   rootDir?: string;
+  /**
+   * The endpoint URL of the active custom provider (FR-PROVIDER-03), used to
+   * name the destination when the endpoint fails mid-session. Returns
+   * undefined for built-in providers.
+   */
+  resolveEndpointUrl?: () => string | undefined;
 }
 
 export interface WorkerCore {
@@ -78,6 +85,22 @@ export function createWorkerCore(
           frontend.onAuthError(authError);
         } catch (err) {
           console.error("[worker-core] onAuthError RPC failed:", err);
+        }
+      } else {
+        // FR-PROVIDER-03: an endpoint that goes down mid-session must degrade
+        // visibly, not hang. Auth errors are handled above — a network failure
+        // is a different user action (start the server vs fix the key).
+        const message = (event as { message?: { errorMessage?: string } }).message?.errorMessage;
+        const url = message && isEndpointUnreachableMessage(message) ? options?.resolveEndpointUrl?.() : undefined;
+        if (message && url) {
+          if (rootDir) {
+            logEvent(rootDir, { event: "endpoint_error", url, message });
+          }
+          try {
+            frontend.onEndpointError({ url, message });
+          } catch (err) {
+            console.error("[worker-core] onEndpointError RPC failed:", err);
+          }
         }
       }
     }

@@ -32,6 +32,7 @@ describe("warm handoff", () => {
     onOneLiner: vi.fn(),
     onTopicTransitionStart: vi.fn(),
     onAuthError: vi.fn(),
+    onEndpointError: vi.fn(),
     };
 
     const run = runWarmHandoff(session, frontend, { name: "Alex" });

@@ -15,6 +15,7 @@ export type AppLogEvent =
   | { event: "reflect_skipped"; session: string; mode: string; reason: string }
   | { event: "reflect_error"; session: string; mode: string; message: string }
   | { event: "auth_error"; provider: string; message: string }
+  | { event: "endpoint_error"; url: string; message: string }
   | { event: "reflect_retry"; session: string; mode: string; attempt: number; delayMs: number }
   | { event: "consolidation_start"; depth: number }
   | { event: "consolidation_complete"; depth: number }

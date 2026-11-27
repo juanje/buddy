@@ -66,7 +66,14 @@ function readJson(path: string): Record<string, unknown> {
 async function importFile(
   ctx: Ctx,
   raw: string,
-  options: { token?: string; runtime?: ReturnType<typeof makeRuntime>; lookupFn?: never } = {},
+  options: {
+    token?: string;
+    runtime?: ReturnType<typeof makeRuntime>;
+    lookupFn?: never;
+    /** FR-PROVIDER-03: these tests cover merge and credential storage, not
+     * endpoint reachability, so the probe's fetch is stubbed to accept. */
+    endpointFetch?: typeof fetch;
+  } = {},
 ) {
   return importCustomProvidersFile(raw, {
     token: options.token,
@@ -74,8 +81,12 @@ async function importFile(
     authPath: ctx.authPath,
     runtime: options.runtime ?? makeRuntime({ providers: ["custom"] }),
     lookupFn: options.lookupFn ?? undefined,
+    endpointFetch: options.endpointFetch ?? acceptAll,
   });
 }
+
+/** A probe fetch that answers 200 to everything. */
+const acceptAll = (async () => new Response("{}", { status: 200 })) as unknown as typeof fetch;
 
 /** DNS double: every hostname resolves to a public address. */
 const publicLookup = async () => ["203.0.113.10"];

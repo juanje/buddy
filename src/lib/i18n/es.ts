@@ -175,6 +175,9 @@ export type LocaleStrings = {
   authErrorCardBody: string;
   authErrorCardOpenSettings: string;
   authErrorCardDismiss: string;
+  endpointErrorCardTitle: string;
+  endpointErrorCardBody: string;
+  endpointErrorCardDismiss: string;
   settingsUsage: string;
   settingsUsageLoading: string;
   settingsUsageUnavailable: string;
@@ -387,6 +390,9 @@ export const es: LocaleStrings = {
   authErrorCardBody: "Tu sesión con {provider} ha caducado. Ve a Ajustes para volver a iniciar sesión.",
   authErrorCardOpenSettings: "Ir a Ajustes",
   authErrorCardDismiss: "Cerrar",
+  endpointErrorCardTitle: "Problema de conexión",
+  endpointErrorCardBody: "Comprueba que tu servidor de modelos local está en ejecución en {url}.",
+  endpointErrorCardDismiss: "Cerrar",
   settingsUsage: "Uso",
   settingsUsageLoading: "Cargando uso…",
   settingsUsageUnavailable: "Datos de uso no disponibles",

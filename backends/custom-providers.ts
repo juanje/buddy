@@ -25,6 +25,7 @@ import { defaultAuthPath } from "./provider-auth";
 import { buddyModelsPath } from "./global-config";
 import { updateStateFile } from "./state-file";
 import { assertSafeProviderBaseUrl, type DnsLookupFn } from "./url-safety";
+import { probeEndpoint } from "./endpoint-probe";
 
 /**
  * Placeholder credential for keyless endpoints. Any literal works — the
@@ -73,6 +74,10 @@ export interface ImportOptions {
   authPath?: string;
   lookupFn?: DnsLookupFn;
   runtime?: ImportRuntimeLike;
+  /** FR-PROVIDER-03: bounded probe timeout (tests inject a short one). */
+  probeTimeoutMs?: number;
+  /** FR-PROVIDER-03: injectable fetch for the endpoint probe (DNS tests). */
+  endpointFetch?: typeof fetch;
 }
 
 /** Loopback or RFC1918 — the addresses a local model server lives at. */
@@ -208,6 +213,27 @@ export async function importCustomProvidersFile(
     return { ok: false, error: problems.join(" ") || "No valid providers in the file." };
   }
 
+  // FR-PROVIDER-03: when a token arrives, validate it against each
+  // provider's own endpoint before anything is written. A refused
+  // connection, a DNS failure and a timeout each get a message that names
+  // the endpoint — never Node's "fetch failed" — and a rejected token is
+  // reported as a key problem, not an unreachable one. A keyless import
+  // stays network-free: a local server may legitimately be registered
+  // before it is ever started.
+  if (options.token !== undefined) {
+    for (const [id, entry] of Object.entries(providers)) {
+      const probe = await probeEndpoint(
+        entry.baseUrl as string,
+        entry.api as string,
+        options.token,
+        { timeoutMs: options.probeTimeoutMs, fetchFn: options.endpointFetch },
+      );
+      if (!probe.ok) {
+        return { ok: false, error: `Provider "${id}": ${probe.error}` };
+      }
+    }
+  }
+
   const ids = Object.keys(providers);
 
   try {
@@ -299,6 +325,41 @@ async function refreshAndVerify(
 /** Read a models.json file chosen by the user and register its providers. */
 export function readModelsJsonFile(path: string): string {
   return readFileSync(path, "utf8");
+}
+
+/**
+ * The endpoint URL of a registered custom provider (FR-PROVIDER-03), used to
+ * name the destination when the endpoint fails mid-session. Pure local
+ * config: no runtime, no network. Returns undefined for built-in providers
+ * and anything not registered.
+ */
+export function registeredProviderBaseUrl(
+  providerId: string,
+  modelsPath: string = buddyModelsPath(),
+): string | undefined {
+  let raw: string;
+  try {
+    raw = readFileSync(modelsPath, "utf8");
+  } catch {
+    return undefined;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  const providers =
+    typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as { providers?: unknown }).providers
+      : undefined;
+  if (typeof providers !== "object" || providers === null || Array.isArray(providers)) {
+    return undefined;
+  }
+  const entry = (providers as Record<string, unknown>)[providerId];
+  if (typeof entry !== "object" || entry === null) return undefined;
+  const baseUrl = (entry as { baseUrl?: unknown }).baseUrl;
+  return typeof baseUrl === "string" ? baseUrl : undefined;
 }
 
 /** A custom provider registered in a models.json file (FR-PROVIDER-02). */

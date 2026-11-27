@@ -13,6 +13,7 @@ import type {
   AllowedPathPersist,
   AssistantMessageEventLike,
   AuthErrorEvent,
+  EndpointErrorEvent,
   ChatWorkerAPI,
   PermissionRequest,
   PromptOptions,
@@ -54,6 +55,13 @@ export interface AuthErrorCard {
   message: string;
 }
 
+/** Unreachable-endpoint card shown inline in chat (FR-PROVIDER-03). */
+export interface EndpointErrorCard {
+  id: number;
+  url: string;
+  message: string;
+}
+
 export interface ChatController {
   /** Message transcript (user + assistant bubbles). */
   messages: Readable<ChatMessage[]>;
@@ -81,6 +89,8 @@ export interface ChatController {
   permissions: Readable<PermissionCard[]>;
   /** Auth failure cards shown inline in the chat (FR-AUTH-02). */
   authErrors: Readable<AuthErrorCard[]>;
+  /** Unreachable-endpoint cards shown inline in the chat (FR-PROVIDER-03). */
+  endpointErrors: Readable<EndpointErrorCard[]>;
   /** Welcome banner visible until the first user message (FR-DEFERRED-01 visual). */
   welcomeVisible: Readable<boolean>;
   /** Whether the deferred banner is open; Close hides it until the next heartbeat delivery (FR-DEFERRED-05). */
@@ -124,6 +134,10 @@ export interface ChatController {
   handleAuthError(event: AuthErrorEvent): void;
   /** Remove an auth error card from the chat. */
   dismissAuthError(id: number): void;
+  /** Surface an unreachable custom provider endpoint as an inline card (FR-PROVIDER-03). */
+  handleEndpointError(event: EndpointErrorEvent): void;
+  /** Remove an endpoint error card from the chat. */
+  dismissEndpointError(id: number): void;
   /** Clear the transcript when a topic transition starts (FR-TOPIC-02). */
   clearMessages(): void;
   /** Mark topic transition active and clear the transcript (FR-TOPIC-02). */
@@ -362,6 +376,7 @@ export function createChatController(worker: ChatWorkerAPI): ChatController {
 
   const permissions = writable<PermissionCard[]>([]);
   const authErrors = writable<AuthErrorCard[]>([]);
+  const endpointErrors = writable<EndpointErrorCard[]>([]);
 
   function handlePermissionRequest(request: PermissionRequest): void {
     permissions.update((cards) => [...cards, { request }]);
@@ -393,6 +408,19 @@ export function createChatController(worker: ChatWorkerAPI): ChatController {
 
   function dismissAuthError(id: number): void {
     authErrors.update((cards) => cards.filter((card) => card.id !== id));
+  }
+
+  function handleEndpointError(event: EndpointErrorEvent): void {
+    endpointErrors.update((cards) => {
+      // One card per endpoint: a down endpoint fails every retry, and a stack
+      // of identical cards is noise, not information.
+      if (cards.some((c) => c.url === event.url)) return cards;
+      return [...cards, { id: nextId++, url: event.url, message: event.message }];
+    });
+  }
+
+  function dismissEndpointError(id: number): void {
+    endpointErrors.update((cards) => cards.filter((card) => card.id !== id));
   }
 
   function clearMessages(): void {
@@ -450,6 +478,7 @@ export function createChatController(worker: ChatWorkerAPI): ChatController {
     streamingBubbleId: { subscribe: streamingBubbleIdStore.subscribe } as Readable<number | null>,
     permissions,
     authErrors,
+    endpointErrors,
     welcomeVisible,
     deferredBannerOpen,
     topicTransitioning,
@@ -471,6 +500,8 @@ export function createChatController(worker: ChatWorkerAPI): ChatController {
     showDeferredBanner,
     handleAuthError,
     dismissAuthError,
+    handleEndpointError,
+    dismissEndpointError,
     clearMessages,
     beginTopicTransition,
     endTopicTransition,

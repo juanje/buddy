@@ -173,6 +173,14 @@ export interface AuthErrorEvent {
   message: string;
 }
 
+/** Endpoint failure surfaced to the chat UI (FR-PROVIDER-03). */
+export interface EndpointErrorEvent {
+  /** The custom provider's baseUrl, so the guidance can name it. */
+  url: string;
+  /** The failure as the SDK reported it (e.g. "fetch failed"). */
+  message: string;
+}
+
 /** Events forwarded from worker during OAuth login (FR-SETUP-05). */
 export type OAuthUIEvent =
   | { type: "auth_url"; url: string; instructions?: string }
@@ -392,4 +400,5 @@ export interface FrontendAPI {
   onMaintenancePaused(info: MaintenancePausedInfo): void;
   /** Provider auth failure — inline card in chat (FR-AUTH-02). */
   onAuthError(event: AuthErrorEvent): void;
+  onEndpointError(event: EndpointErrorEvent): void;
 }

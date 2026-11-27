@@ -24,6 +24,7 @@ function frontendMock() {
     onOneLiner: vi.fn(),
     onTopicTransitionStart: vi.fn(),
     onAuthError: vi.fn(),
+    onEndpointError: vi.fn(),
   };
 }
 

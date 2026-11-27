@@ -54,6 +54,8 @@ import { runWarmHandoff } from "./warm-handoff";
 export interface SessionBootContext {
   frontend: FrontendAPI;
   modelRuntime: ModelRuntime;
+  /** FR-PROVIDER-03: endpoint URL of the active custom provider, if any. */
+  resolveEndpointUrl?: () => string | undefined;
   requestPermission: (request: Omit<PermissionRequest, "id">) => Promise<boolean>;
   sessionAllowedPaths: Set<string>;
   persistentAllowedPaths: () => AllowedEntry[];
@@ -304,6 +306,7 @@ export async function bootSession(
     lifecycle,
     usageTracker: context.usageTracker,
     rootDir,
+    resolveEndpointUrl: context.resolveEndpointUrl,
   });
 
   const bootAuthError = findRecentAuthErrorInLogs(rootDir);

@@ -223,6 +223,10 @@
             devLog(`auth error: ${event.message}`);
             controller?.handleAuthError(event);
           },
+          onEndpointError(event) {
+            devLog(`endpoint error: ${event.message}`);
+            controller?.handleEndpointError(event);
+          },
           onBudgetAlert(status: BudgetStatus) {
             devLog(`budget alert: ${status.level}`);
             budgetBlocked = status.level === "exceeded";

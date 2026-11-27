@@ -6,6 +6,7 @@
   import MessageBubble from "./MessageBubble.svelte";
   import PermissionCard from "./PermissionCard.svelte";
   import AuthErrorCard from "./AuthErrorCard.svelte";
+  import EndpointErrorCard from "./EndpointErrorCard.svelte";
   import ToolActivity from "./ToolActivity.svelte";
   import WelcomeBanner from "./WelcomeBanner.svelte";
   import LastSessionSummary from "./LastSessionSummary.svelte";
@@ -47,6 +48,7 @@
   const streamingBubbleId = $derived(controller.streamingBubbleId);
   const permissions = $derived(controller.permissions);
   const authErrors = $derived(controller.authErrors);
+  const endpointErrors = $derived(controller.endpointErrors);
   const welcomeVisible = $derived(controller.welcomeVisible);
   const deferredBannerOpen = $derived(controller.deferredBannerOpen);
   const showClosureDone = $derived(controller.showClosureDone);
@@ -136,6 +138,9 @@
         onOpenSettings={() => onOpenSettings?.()}
         onDismiss={() => controller.dismissAuthError(card.id)}
       />
+    {/each}
+    {#each $endpointErrors as card (card.id)}
+      <EndpointErrorCard {card} onDismiss={() => controller.dismissEndpointError(card.id)} />
     {/each}
     {#if $typingIndicator}
       <div class="typing" aria-label={$t.typingIndicatorLabel}>
