@@ -24,6 +24,7 @@ Feature: Provider and model selection with dynamic provider ids
     When the wizard loads the model list
     And the user types the model id "not-in-the-list"
     Then the wizard accepts the model id
+    When the user finishes the wizard
     And the finished setup config carries provider "enmaas" and model "not-in-the-list"
 
   Scenario: Settings lists the custom provider in the provider dropdown
