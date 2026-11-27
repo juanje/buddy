@@ -8,6 +8,10 @@
       "commit": "35b688d7c559130e42f10b6dcc0782d0bd274929",
       "date": "2026-11-27"
     },
+    "FR-PROVIDER-02": {
+      "commit": "31f693e5cc784a9d9cd58ecd46bed2a03eb2d271",
+      "date": "2026-11-27"
+    },
     "NFR-TEST-03": {
       "commit": "8047a047d376fb428b94fece4cfe3c83863b1992",
       "date": "2026-10-27"
