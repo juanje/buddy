@@ -14,7 +14,9 @@
 import { PROVIDER_REQUEST_TIMEOUT_MS } from "../shared/defaults";
 import { classifyEndpointError, endpointUnreachableMessage } from "./endpoint-errors";
 
-export type EndpointProbeResult = { ok: true } | { ok: false; error: string };
+export type EndpointProbeResult =
+  | { ok: true }
+  | { ok: false; error: string; /** FR-PROVIDER-05: 401/403 — the key was rejected, not the endpoint lost. */ rejected?: boolean };
 
 export interface ProbeEndpointOptions {
   /** NFR-REL-09: bounded, so a stalled endpoint cannot hang the wizard. */
@@ -59,6 +61,7 @@ export async function probeEndpoint(
     if (res.status === 401 || res.status === 403) {
       return {
         ok: false,
+        rejected: true,
         error: `The endpoint at ${baseUrl} rejected the token (HTTP ${res.status}). Check the token and try again.`,
       };
     }

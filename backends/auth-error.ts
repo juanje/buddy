@@ -29,11 +29,18 @@ export function extractAuthErrorFromEvents(events: readonly AgentEvent[]): strin
 }
 
 /** Map an auth error message to a Buddy provider id when possible. */
-export function providerFromAuthMessage(message: string): SetupProviderId {
+export function providerFromAuthMessage(
+  message: string,
+  customProviderIds: readonly string[] = [],
+): SetupProviderId {
   const forMatch = message.match(/\bfor\s+([\w-]+)/i);
   if (forMatch) {
     const mapped = fromPiProviderId(forMatch[1]);
     if (mapped) return mapped;
+    // FR-PROVIDER-05: a custom provider id is its own Buddy provider id;
+    // without this the heuristics below would bill a gateway's 401 to
+    // "anthropic" and the re-key prompt would name the wrong provider.
+    if (customProviderIds.includes(forMatch[1])) return forMatch[1];
   }
   if (/anthropic/i.test(message)) return "anthropic";
   if (/openai|codex/i.test(message)) return "openai";
@@ -41,14 +48,21 @@ export function providerFromAuthMessage(message: string): SetupProviderId {
   return "anthropic";
 }
 
-export function toAuthErrorEvent(message: string): AuthErrorEvent {
-  return { provider: providerFromAuthMessage(message), message };
+export function toAuthErrorEvent(
+  message: string,
+  customProviderIds: readonly string[] = [],
+): AuthErrorEvent {
+  return { provider: providerFromAuthMessage(message, customProviderIds), message };
 }
 
 type LogLine = { event?: string; message?: string; error?: string };
 
 /** Scan today's app log for the most recent background auth failure. */
-export function findRecentAuthErrorInLogs(rootDir: string, now = new Date()): AuthErrorEvent | undefined {
+export function findRecentAuthErrorInLogs(
+  rootDir: string,
+  now = new Date(),
+  customProviderIds: readonly string[] = [],
+): AuthErrorEvent | undefined {
   const logPath = join(rootDir, APP_LOGS_DIR, `${toIsoDay(now)}.jsonl`);
   if (!existsSync(logPath)) return undefined;
 
@@ -64,7 +78,7 @@ export function findRecentAuthErrorInLogs(rootDir: string, now = new Date()): Au
     const message = parsed.message ?? parsed.error;
     if (!message || !isAuthError(message)) continue;
     if (parsed.event !== "reflect_error" && parsed.event !== "consolidation_error") continue;
-    latest = toAuthErrorEvent(message);
+    latest = toAuthErrorEvent(message, customProviderIds);
   }
   return latest;
 }

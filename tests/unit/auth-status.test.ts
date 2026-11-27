@@ -134,7 +134,7 @@ describe("buildAuthStatus includes custom providers (FR-PROVIDER-05)", () => {
     const status = buildAuthStatus(fakeRuntime({}), {
       ...NO_STORED,
       customProviders: [
-        { id: "custom-gw", baseUrl: "https://gw/v1", api: "openai-completions", storedKey: "tok" },
+        { id: "custom-gw", baseUrl: "https://gw/v1", api: "openai-completions", storedKey: "tok", hasFileKey: false },
       ],
     });
     const entry = status.providers.find((p) => p.buddyProvider === "custom-gw");
@@ -163,7 +163,9 @@ describe("buildAuthStatus includes custom providers (FR-PROVIDER-05)", () => {
   it("reports a custom provider with no credential as unauthenticated", () => {
     const status = buildAuthStatus(fakeRuntime({}), {
       ...NO_STORED,
-      customProviders: [{ id: "custom-gw", baseUrl: "https://gw/v1", api: "openai-completions" }],
+      customProviders: [
+        { id: "custom-gw", baseUrl: "https://gw/v1", api: "openai-completions", hasFileKey: false },
+      ],
     });
     const entry = status.providers.find((p) => p.buddyProvider === "custom-gw");
     expect(entry?.hasAuth).toBe(false);
@@ -174,7 +176,7 @@ describe("buildAuthStatus includes custom providers (FR-PROVIDER-05)", () => {
       ...NO_STORED,
       needsReauthProviders: new Set(["custom-gw"]),
       customProviders: [
-        { id: "custom-gw", baseUrl: "https://gw/v1", api: "openai-completions", storedKey: "tok" },
+        { id: "custom-gw", baseUrl: "https://gw/v1", api: "openai-completions", storedKey: "tok", hasFileKey: false },
       ],
     });
     const entry = status.providers.find((p) => p.buddyProvider === "custom-gw");

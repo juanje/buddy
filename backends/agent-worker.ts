@@ -40,6 +40,8 @@ import {
 import { buildAuthStatus } from "./auth-status";
 import { buildProviderList } from "./provider-list";
 import { runOAuthHealthChecks } from "./auth-health";
+import { readCustomProviderAuthStates, runCustomProviderHealthChecks } from "./custom-provider-auth";
+import { listRegisteredCustomProviders } from "./custom-providers";
 import { listModelsForProvider } from "./model-listing";
 import { resolveSessionModel } from "./model-switch";
 import { OAuthService } from "./oauth-service";
@@ -267,6 +269,13 @@ export async function main(deps: WorkerDeps = {}): Promise<void> {
 
     const runtime = await modelRuntimeReady;
     reauthProviders = await runOAuthHealthChecks(runtime);
+    // FR-PROVIDER-05: custom providers are health-checked like cloud ones —
+    // a rejected token or a missing credential gates the boot on the auth
+    // card (merged into the same needsReauth set FR-AUTH-02b reads).
+    const customReauth = await runCustomProviderHealthChecks();
+    if (customReauth.size > 0) {
+      reauthProviders = new Set([...reauthProviders, ...customReauth]);
+    }
 
     const booted = await bootSession(
       rootDir,
@@ -292,6 +301,7 @@ export async function main(deps: WorkerDeps = {}): Promise<void> {
       {
         ...options,
         reauthProviders,
+        customProviderIds: listRegisteredCustomProviders().map((p) => p.id),
         onSessionComplete: (hadActivity) => heartbeat?.incrementSessionCounter(hadActivity),
         isBudgetNearLimit: () => ensureUsageTracker().isBudgetNearLimit(),
       },
@@ -413,7 +423,10 @@ export async function main(deps: WorkerDeps = {}): Promise<void> {
         return listModelsForProvider(runtime, provider, undefined, authType);
       },
       async getAuthStatus() {
-        return buildAuthStatus(await modelRuntimeReady, { needsReauthProviders: reauthProviders });
+        return buildAuthStatus(await modelRuntimeReady, {
+          needsReauthProviders: reauthProviders,
+          customProviders: readCustomProviderAuthStates(),
+        });
       },
       async listProviders() {
         // FR-PROVIDER-02: the Settings dropdown is built from this list, not

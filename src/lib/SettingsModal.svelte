@@ -11,6 +11,7 @@
   } from "./settings-controller";
   import type { ConnectorConfig } from "../../shared/api";
   import { emptyJiraConfig, emptySlackConfig } from "../../shared/connector-types";
+  import { isCloudProvider } from "../../shared/provider-constants";
 
   let { controller }: { controller: SettingsController } = $props();
 
@@ -238,13 +239,20 @@
             {/if}
             {#if currentProviderNeedsReauth && !$addingProvider}
               <p class="auth-required expired">{$t.settingsTokenExpired}</p>
-              <button
-                type="button"
-                class="link"
-                onclick={() => controller.startAddProvider($config.provider)}
-              >
-                {$t.oauthSignIn}
-              </button>
+              {#if isCloudProvider($config.provider)}
+                <button
+                  type="button"
+                  class="link"
+                  onclick={() => controller.startAddProvider($config.provider)}
+                >
+                  {$t.oauthSignIn}
+                </button>
+              {:else}
+                <!-- FR-PROVIDER-05: a custom provider's key is updated by
+                     re-importing its models.json with a new token; the
+                     OAuth sign-in button would lead nowhere. -->
+                <p class="muted">{$t.customApiRekeyHint}</p>
+              {/if}
             {:else if currentProviderNeedsAuth && !$addingProvider}
               <p class="auth-required">
                 {$t.settingsAuthRequired.replace(

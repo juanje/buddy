@@ -176,6 +176,8 @@ export const en: LocaleStrings = {
   customApiToken: "Token (optional)",
   customApiImportButton: "Import providers",
   customApiImporting: "Importing…",
+  customApiRekeyHint:
+    "The provider's token was rejected. Re-import its models.json with a new token to update the key.",
   settingsGearTooltip: "Settings",
   settingsAuthRequired: "Sign in to {provider} to manage models",
   settingsTokenExpired: "Token expired — Sign in",

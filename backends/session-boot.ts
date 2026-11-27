@@ -125,6 +125,9 @@ export interface BootSessionOptions {
   isBudgetNearLimit?: () => boolean;
   /** Pi provider ids that failed OAuth health check at boot (FR-AUTH-02b). */
   reauthProviders?: ReadonlySet<string>;
+  /** Registered custom provider ids (FR-PROVIDER-05), for attributing
+   * background auth errors to the custom provider they name. */
+  customProviderIds?: readonly string[];
 }
 
 /** Map Pi AgentSession to the structural subset the worker core needs. */
@@ -307,9 +310,10 @@ export async function bootSession(
     usageTracker: context.usageTracker,
     rootDir,
     resolveEndpointUrl: context.resolveEndpointUrl,
+    customProviderIds: options?.customProviderIds,
   });
 
-  const bootAuthError = findRecentAuthErrorInLogs(rootDir);
+  const bootAuthError = findRecentAuthErrorInLogs(rootDir, new Date(), options?.customProviderIds);
   if (shouldEmitBootAuthCard(bootAuthError, options?.reauthProviders)) {
     try {
       context.frontend.onAuthError(bootAuthError);

@@ -20,7 +20,6 @@ import { resolveJiraErrorSuggestion } from "../../shared/jira-error-suggestions"
 import { resolveSlackErrorSuggestion } from "../../shared/slack-error-suggestions";
 import { getLocale, setLocale, t, type AppLocale } from "./i18n";
 import { isApiKeyOnlyProvider } from "./provider-setup";
-import { isCloudProvider } from "../../shared/provider-constants";
 import { jiraErrorMessagesFromLocale } from "../../backends/connectors/jira-result";
 import { slackErrorMessagesFromLocale } from "../../backends/connectors/slack-result";
 
@@ -194,8 +193,10 @@ async function loadAuthenticatedModels(
   const providerOptions = (await worker.listProviders()).providers;
   const reauth = status.providers
     .filter((p) => p.needsReauth)
-    .map((p) => p.buddyProvider)
-    .filter((p): p is SettingsProviderId => isCloudProvider(p));
+    .map((p) => p.buddyProvider);
+  // FR-PROVIDER-05: a custom provider with a rejected token surfaces the
+  // same re-key state as an expired cloud token — the credential state is
+  // tracked identically, so the filter cannot be cloud-only.
   const authed = new Set(
     status.providers.filter((p) => p.hasAuth).map((p) => p.buddyProvider),
   );

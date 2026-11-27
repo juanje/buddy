@@ -375,7 +375,7 @@ export interface RegisteredCustomProvider {
  * listed: a hand edit could reintroduce one, and offering it as a custom
  * provider would re-attach the built-in's remote catalog.
  */
-export function listRegisteredCustomProviders(modelsPath: string): RegisteredCustomProvider[] {
+export function listRegisteredCustomProviders(modelsPath: string = buddyModelsPath()): RegisteredCustomProvider[] {
   let raw: string;
   try {
     raw = readFileSync(modelsPath, "utf8");

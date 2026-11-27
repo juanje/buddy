@@ -165,6 +165,7 @@ export type LocaleStrings = {
   customApiToken: string;
   customApiImportButton: string;
   customApiImporting: string;
+  customApiRekeyHint: string;
   settingsProviderAdded: string;
   settingsGearTooltip: string;
   locationBrowse: string;
@@ -383,6 +384,8 @@ export const es: LocaleStrings = {
   customApiToken: "Token (opcional)",
   customApiImportButton: "Importar proveedores",
   customApiImporting: "Importando…",
+  customApiRekeyHint:
+    "El token del proveedor fue rechazado. Vuelve a importar su models.json con un token nuevo para actualizarlo.",
   settingsGearTooltip: "Ajustes",
   settingsAuthRequired: "Inicia sesión en {provider} para gestionar modelos",
   settingsTokenExpired: "Token caducado — Iniciar sesión",

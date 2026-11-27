@@ -15,7 +15,8 @@
 
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 
-import type { AuthStatusResult, SetupConfig } from "../shared/api";
+import type { AuthProviderStatus, AuthStatusResult, SetupConfig } from "../shared/api";
+import type { CustomProviderAuthState } from "./custom-provider-auth";
 import { fromPiProviderId, WIZARD_PI_PROVIDERS } from "../shared/provider-mapping";
 import { readStoredCredential } from "./provider-auth";
 
@@ -24,6 +25,10 @@ export interface AuthStatusDeps {
   readCredential?: (piProviderId: string) => string | undefined;
   /** Pi provider ids that failed OAuth health check (FR-AUTH-01). */
   needsReauthProviders?: ReadonlySet<string>;
+  /** Registered custom providers with their credential state (FR-PROVIDER-05).
+   * Injected so tests stay off the developer's real ~/.buddy/models.json; the
+   * worker passes `readCustomProviderAuthStates()`. */
+  customProviders?: readonly CustomProviderAuthState[];
 }
 
 /** The setup wizard's and Settings' view of auth state for every provider. */
@@ -60,7 +65,25 @@ export function buildAuthStatus(runtime: ModelRuntime, deps: AuthStatusDeps = {}
       seen.set(entry.buddyProvider, entry);
     }
   }
-  const providers = [...seen.values()];
+  const providers: AuthProviderStatus[] = [...seen.values()];
+
+  // FR-PROVIDER-05: custom providers are tracked like cloud ones, with their
+  // credential state, so the boot gate and Settings decide on the same data.
+  // A custom id can never equal a cloud buddyProvider id — those are Pi
+  // built-ins, and a models.json entry reusing one is filtered out at read.
+  for (const state of deps.customProviders ?? []) {
+    const needsReauth = needsReauthProviders.has(state.id);
+    const hasAuth = !needsReauth && (state.storedKey !== undefined || state.hasFileKey);
+    providers.push({
+      piProviderId: state.id,
+      buddyProvider: state.id,
+      hasAuth,
+      needsReauth: needsReauth || undefined,
+      // Keyless has no credential to name a type for; only a real stored
+      // token is an api_key.
+      authType: hasAuth && state.storedKey !== undefined ? "api_key" : undefined,
+    });
+  }
 
   return { providers };
 }

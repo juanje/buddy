@@ -49,6 +49,9 @@ export interface WorkerCoreOptions {
    * undefined for built-in providers.
    */
   resolveEndpointUrl?: () => string | undefined;
+  /** Registered custom provider ids (FR-PROVIDER-05), so a gateway's auth
+   * failure is attributed to it instead of a cloud heuristic. */
+  customProviderIds?: readonly string[];
 }
 
 export interface WorkerCore {
@@ -73,7 +76,7 @@ export function createWorkerCore(
     if (event.type === "message_end") {
       const authMessage = extractAuthErrorFromEvents([event]);
       if (authMessage) {
-        const authError = toAuthErrorEvent(authMessage);
+        const authError = toAuthErrorEvent(authMessage, options?.customProviderIds);
         if (rootDir) {
           logEvent(rootDir, {
             event: "auth_error",
