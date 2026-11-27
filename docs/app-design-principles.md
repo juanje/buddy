@@ -708,6 +708,8 @@ user need on day one to get value?
 
 6. **LLM providers (v1):** Anthropic, Google Gemini, OpenAI only. No local
    models until we verify which ones reliably follow buddy's memory procedures.
+   (Hosted custom providers are a separate matter — see the 2026-11-27 split
+   at the end of this decision.)
 
    **Upheld, and the implementation was corrected to match it (2026-07-28).**
    The setup wizard had been offering an "OpenAI-compatible" provider,
@@ -750,6 +752,21 @@ user need on day one to get value?
    eight defects in Buddy itself, every one of which affected the commercial
    path identically. A slow, imprecise model is an excellent instrument for
    finding failures that report success.
+
+   **Split from local models (2026-11-27).** A custom provider is not
+   necessarily a local model. An internal API gateway proxying the same
+   frontier models the built-in providers serve changes the transport, not the
+   model — the gate above does not apply to it, and FR-PROVIDER-01..05
+   (specs/SPEC.md §3.23) cover hosted custom providers as active work. The
+   local-model gate is unchanged.
+
+   The provider definition is the user's `~/.buddy/models.json`, imported as a
+   file rather than assembled from a form. A gateway's quirks — thinking level
+   maps, image resize limits, compat flags, per-model context windows — are
+   exactly the things a form cannot express and a file the user copies can.
+   The path is for people who have access to such a file (origin: Red Hat's
+   internal enMAAS gateway); the primary target user never sees it, which is
+   why it is a secondary option in the wizard and not a default choice.
 
 7. **Tool set:** File tools (read, write, edit, ls, find, grep) + shipped custom
    tools (fetch_url, copy_file, move_file, delete_file, skill tools). No bash.

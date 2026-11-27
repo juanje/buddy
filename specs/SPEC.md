@@ -2083,8 +2083,8 @@ already written.
 - **And** `session.setModel()` is called with the resolved Pi `Model` object and subsequent messages use the new model
 - **And** the choice persists to `.pi/settings.json` and `~/.buddy/config.json`
 - **And** the last selected model per provider is remembered within the session (switching back restores the previous choice)
-- **And** the user can authenticate additional providers inline ("Add provider") without leaving settings — Anthropic, OpenAI and Google only (see FR-PROVIDER-01)
-- **Known defect (FR-PROVIDER-01):** the provider dropdown is built from `[...new Set($models.map(m => m.provider))]`, and `loadAuthenticatedModels` filters `custom` out of that list. Any authenticated provider absent from the model list therefore has no `<option>`, so no option is `selected` and the browser falls back to showing the first one — the dropdown names a provider the user is not using. Unreachable today because `custom` can no longer be configured; it becomes live again the moment it can.
+- **And** the user can authenticate additional providers inline ("Add provider") without leaving settings — Anthropic, OpenAI and Google, plus custom providers registered via models.json (FR-PROVIDER-01)
+- **Known defect (FR-PROVIDER-01, fixed by FR-PROVIDER-02):** the provider dropdown is built from `[...new Set($models.map(m => m.provider))]`, and `loadAuthenticatedModels` filters `custom` out of that list. Any authenticated provider absent from the model list therefore has no `<option>`, so no option is `selected` and the browser falls back to showing the first one — the dropdown names a provider the user is not using. Unreachable today because `custom` can no longer be configured; it becomes live again the moment it can.
 - **Known defect (API-key provider switch silently reverts) — fixed:** Two layered issues. Surface: `resolveSessionModel` lacked the catalog fallback that `listModelsForProvider` had (fixed in FR-SETTINGS-03b). Root cause: `toPiProviderId("openai")` always mapped to `"openai-codex"` (OAuth-only Pi provider), so API keys registered via `setRuntimeApiKey` were stored on a provider whose `checkAuth` ignores API keys entirely. Fixed in FR-SETTINGS-03c by routing API-key auth to the `"openai"` Pi provider.
 
 **FR-SETTINGS-03b — Fix: API-key provider switch silently reverts**
@@ -3126,15 +3126,33 @@ Frontmatter parse failures skip gracefully with a warning log.
 
 ---
 
-### 3.23 OpenAI-Compatible Providers (FR-PROVIDER)
+### 3.23 Custom Providers (FR-PROVIDER)
 
 | ID | Requirement | Phase |
 |----|-------------|-------|
-| FR-PROVIDER-01 | Configure and use an OpenAI-compatible endpoint end to end | deferred |
-| FR-PROVIDER-02 | Model selection for an endpoint with no catalog | deferred |
-| FR-PROVIDER-03 | Legible failure when the endpoint is unreachable | deferred |
+| FR-PROVIDER-01 | Register and use a custom provider end to end | 4 |
+| FR-PROVIDER-02 | Provider and model selection with dynamic provider ids | 4 |
+| FR-PROVIDER-03 | Legible failure when the endpoint is unreachable | 4 |
+| FR-PROVIDER-04 | Fast-tier fallback for custom providers | 4 |
+| FR-PROVIDER-05 | Auth health and re-key for custom providers | 4 |
 
-**Deferred on evidence, 2026-07-29.** Two local models were evaluated end to end
+A custom provider is any provider whose definition comes from
+`~/.buddy/models.json` instead of the SDK's built-in catalog: a hosted
+internal API gateway serving frontier models over an OpenAI-, Anthropic- or
+Responses-compatible API, or a local model server.
+
+**Scope split, 2026-11-27.** Two very different questions used to share one
+deferral. A hosted gateway proxies the same frontier models the built-in
+providers serve — it changes the transport, not the model — so the
+local-model quality gate below does not apply to it, and FR-PROVIDER-01..05
+are active work. Requirement origin: Red Hat's internal enMAAS gateway
+(`api.enmaas.devshift.net`), configured by hand with a Pi-format models.json
+and a token, and observed failing exactly where the closed provider union and
+the fast-tier catalog assume the built-ins: chat worked — the runtime
+resolves the provider from models.json — while Settings could not represent
+the provider, and reflect died at fast-tier resolution.
+
+**Local-model deferral, 2026-07-29.** Two local models were evaluated end to end
 (gemma-4 12B and 26B via oMLX). Conversation and retrieval were close to a
 commercial model; file editing was not, and the disqualifying behaviour is that
 both repeatedly stated a file had been written when no tool call had been made.
@@ -3177,21 +3195,19 @@ and a BDD scenario asserted all of it and passed. What no layer did was keep the
 `baseUrl`. Closing that gap needs persistence, model resolution and a UI path
 that do not exist yet, so it is scoped as a feature and not a patch.
 
-**FR-PROVIDER-01 — Configure and use an OpenAI-compatible endpoint**
+**FR-PROVIDER-01 — Register and use a custom provider end to end**
 
-- **Given** the user wants to use a model that speaks the OpenAI API — Ollama, LM Studio, llama.cpp, vLLM, oMLX, or a hosted compatible service
-- **When** they configure it with a base URL and (optionally) an API key
-- **Then** the base URL is persisted, not merely used for validation, and survives a restart
-- **And** the model runtime resolves requests to that endpoint — verified by a test that asserts an actual request reaches it, not by asserting the value was written
-- **And** the destination is validated first (NFR-SEC-18), which already allows loopback and LAN precisely for this case
-- **And** the entry point exists in both the setup wizard and Settings → Add provider, which must not disagree about which providers exist
-- **And** a keyless endpoint (Ollama, oMLX default) does not require an API key — the submit button is enabled without one, and a placeholder `apiKey` is written to `models.json` (not `auth.json`)
-- **And** `contextWindow` is set per model — either auto-detected from `/models` response metadata (when available), entered by the user, or defaulted to a conservative value (32768). Without a correct `contextWindow`, compaction fires too late or never, causing context saturation and phantom writes (#26)
-- **And** after writing `models.json`, the runtime is refreshed — `reloadConfig()` on Pi SDK ≤0.80.x, `refresh()` on ≥0.82.x. Feature-detect which is available
-- **And** `runtime.getError()` is checked after configuration and surfaced to the user if the provider was dropped due to malformed config
-- **And** `custom` is added to `ADD_PROVIDER_CANDIDATES` in settings-controller and to `WIZARD_PI_PROVIDERS` in auth-status, so the provider is visible in both flows
-- **And** `custom` is included in `buildAuthStatus()` so credential state is tracked like cloud providers
-- **And** `compat` flags are pre-populated with safe defaults for local servers (`supportsDeveloperRole: false`, `supportsReasoningEffort: false`, `supportsUsageInStreaming: false`, `supportsStrictMode: false`, `supportsStore: false`, `maxTokensField: "max_tokens"`). The user should not have to know about `supportsDeveloperRole` to get a working setup — this was a hard-won lesson: without it, the model ignores the system prompt entirely
+- **Given** the user has a models.json in Pi's format — an internal API gateway, or a local model server they run — and optionally a token
+- **When** they register the provider in Buddy
+- **Then** registration is reachable from Settings → Add provider and from the setup wizard's provider step as a secondary "custom API" path below the cloud providers — never the default choice, but available at first setup, not only post-setup
+- **And** the provider definitions arrive by importing a models.json file (file picker or drag & drop). This path's audience is someone who has, or can copy, such a file; the primary target user never sees it
+- **And** the import is validated before anything is written: the file parses, every provider has a `baseUrl` and an `api` of `openai-completions`, `openai-responses` or `anthropic-messages`, every model has an `id` and a `contextWindow`, and no provider id collides with a Pi built-in — a collision merges with the built-in and re-attaches its remote catalog, which is never what the user meant
+- **And** validated providers are merged into `~/.buddy/models.json` by id: an import replaces the entry with the same id and leaves every other entry alone. Entries Buddy did not write are never removed; the file stays user-editable
+- **And** the token, when there is one, is stored in `~/.buddy/auth.json` under the provider id (pi-ai entry shape); a keyless endpoint takes a literal placeholder `apiKey` in models.json, never a fabricated auth.json entry
+- **And** after writing, the model runtime is refreshed — `reloadConfig()` on Pi SDK ≤0.80.x, `refresh()` on ≥0.82.x, feature-detected — and `runtime.getError()` is surfaced to the user if the provider was dropped for malformed config
+- **And** the destination is validated first (NFR-SEC-18), which already allows loopback and LAN precisely for the local-server case
+- **And** the registered provider is usable end to end: model selection (FR-PROVIDER-02), chat, reflect and consolidation (FR-PROVIDER-04) — verified by a test that asserts an actual request reaches the endpoint, not by asserting the value was written
+- **And (local servers)** a provider created by hand rather than import gets the local-server `compat` defaults below and a mandatory `contextWindow` — for a local model this is not optional metadata
 
 **Persistence — resolved 2026-07-28 by reading the Pi source and probing the
 bundled v0.80.10 SDK.** `baseUrl` lives in a `models.json`, under
@@ -3295,18 +3311,11 @@ docs (the docs disagree in three places and the code was right each time):
 - **`runtime.getError()` must be surfaced.** A malformed provider is dropped
   silently and never appears in `getProviders()`.
 
-**Prerequisite — NFR-SEC-19 is not fully satisfied (found during this
-research).** `createBuddyModelRuntime()` calls `ModelRuntime.create({ authPath })`
-without `modelsPath`, so the SDK falls back to
-`join(getAgentDir(), "models.json")` — the **Pi CLI's** `~/.pi/agent/models.json`.
-Verified empirically on the maintainer's machine: Buddy reports the user's
-personal `ollama` and `omlx` providers among its own. H6b fixed the `agentDir`
-passed to `createAgentSession` and missed this second, independent path to the
-same directory. `modelsStorePath` defaults to `dirname(modelsPath)` and so
-points into `~/.pi/agent/` too, making writes possible there as well (not
-observed in probing, but the store is constructed against that path). Passing
-`modelsPath` explicitly closes the leak and is the same change FR-PROVIDER-01
-needs anyway.
+**`modelsPath` must stay explicit.** `createBuddyModelRuntime()` passes
+`modelsPath: buddyModelsPath()`. Omitting it makes `ModelRuntime.create`
+default to `join(getAgentDir(), "models.json")` — the Pi CLI's — leaking
+Buddy sessions into the user's personal provider config (NFR-SEC-19).
+`modelsStorePath` defaults to `dirname(modelsPath)` and follows.
 
 **Evaluating a local model before building any of this (2026-07-28)**
 
@@ -3336,7 +3345,9 @@ and `resolveSessionModel` all resolve the model:
    `~/.buddy/config.json`.
 3. Start the app and **do not open Settings** — changing the model there calls
    `writePiSettings` and overwrites step 2. This is the fragile part, and it is
-   the manual procedure's only real trap.
+   the manual procedure's only real trap. Both constraints — the literal
+   `custom` id and this Settings trap — are exactly what FR-PROVIDER-02
+   removes.
 
 **What the run has to answer is not "does it reply".** Decision 6 in
 `docs/app-design-principles.md` gates local models on whether they *reliably
@@ -3376,16 +3387,17 @@ at configuration time** — it is not optional metadata.
 Further context on local-model evaluation methodology and findings:
 `docs/app-design-principles.md` (decision 6) and the table above.
 
-**FR-PROVIDER-02 — Model selection without a catalog**
+**FR-PROVIDER-02 — Provider and model selection with dynamic provider ids**
 
-- **Given** a configured OpenAI-compatible endpoint
-- **When** the user picks a model
-- **Then** models are listed live from the endpoint when it answers `/models`, since most compatible servers do
-- **And** a free-form model id is accepted when it does not — `ModelStep.svelte` already implements this input and it is kept for this purpose
-- **And** the provider appears in the Settings provider dropdown. **Fix the dropdown first:** it is derived from the model list, so a provider with no models has no `<option>`, nothing is `selected`, and the control displays a provider the user is not using
-- **And** when `/models` returns model metadata with `context_length` or equivalent, it is used as the default `contextWindow` for that model — saving the user from having to know their model's context size. **If `/models` does not return context size, the setup flow must ask the user explicitly** — the Pi SDK default of 128k is dangerous for local models (causes phantom writes on models with effective quality windows of 32k–40k)
-- **And** for reasoning-capable Qwen models, `compat.thinkingFormat` is set automatically: `"qwen"` for Ollama (which uses top-level `enable_thinking`), `"qwen-chat-template"` for vLLM/local servers (which use `chat_template_kwargs.enable_thinking`). Other reasoning models (DeepSeek, etc.) may need different `thinkingFormat` values — the setup flow should handle this per model family when `reasoning: true` is selected
-- **And** `fastModelForProvider("custom")` resolves to a usable model (the configured one, or the first available) instead of `undefined` — so checkpoint reflect does not silently fail on local providers
+- **Given** one or more custom providers are registered in `~/.buddy/models.json`
+- **When** the user selects provider and model — in the wizard after import, or in Settings
+- **Then** custom providers appear in the provider dropdown alongside the cloud providers, and their models are listed from models.json — for a custom provider `getAvailable()` is pure local config, so there is no network call and no curated-catalog fallback
+- **And** a free-form model id is accepted when the desired model is not listed — the input `ModelStep.svelte` already implements is kept for this purpose
+- **And (local servers)** models are listed live from the endpoint when it answers `/models`; `context_length` in that response seeds the model's `contextWindow`, and when it is absent the user is asked explicitly — the SDK default of 128k causes phantom writes on models with effective quality windows of 32k–40k. For reasoning-capable Qwen models, `compat.thinkingFormat` is set per family (`"qwen"` for Ollama, `"qwen-chat-template"` for vLLM/local servers)
+- **And** the custom provider id is carried everywhere a Buddy provider id goes: `SetupConfig["provider"]` stops being a closed union of four, and `config.json`, `modelByProvider`, `changeModel`, `writePiSettings` and the wizard all accept the id as-is — it already is the Pi provider id
+- **And** the Settings provider dropdown is built from the provider list (authenticated cloud providers + registered custom providers), not derived from the model list, closing the known defect in FR-SETTINGS-03
+- **And** the last selected model per custom provider is remembered (`modelByProvider`), as for cloud providers
+- **Why this is a requirement, not an implementation note:** the closed union was observed failing in the wild (Nov 2026, enMAAS — see scope split above). A hand-configured custom provider chats fine while Settings cannot represent it and every `changeModel` path rejects the id. Working chat plus dead settings is the exact shape of a half-built feature.
 
 **FR-PROVIDER-03 — Legible failure when the endpoint is unreachable**
 
@@ -3396,6 +3408,24 @@ Further context on local-model evaluation methodology and findings:
 - **And** an endpoint that stops responding after setup degrades visibly rather than appearing to hang
 - **And** when the endpoint goes down mid-session, the chat shows a recoverable error (not a silent hang) with guidance: "Check that your local model server is running at [url]"
 - **And** the error is distinguishable from an API key rejection — "connection refused" vs "401 unauthorized" are different user actions (start the server vs fix the key)
+- **And** the configuration probe uses the provider's own `baseUrl` and `api` from models.json, not a generic OpenAI-shaped request — an `anthropic-messages` gateway answers a different path with a different auth header, and probing it OpenAI-style reports a working endpoint as broken
+
+**FR-PROVIDER-04 — Fast-tier fallback for custom providers**
+
+- **Given** the active provider is a custom provider
+- **When** a fast-tier model is resolved — checkpoint reflect, compaction checkpoints, consolidation depths 1–2
+- **Then** it resolves to the configured model with thinking level `"off"`, falling back to `"low"` when the model's `thinkingLevelMap` maps `"off"` to null, and to no thinking override when neither is supported
+- **And** it never resolves to "no model": the current behaviour — `fastModelForPiProvider` has no entry for a custom id, `resolveFastTierModel` returns no model, and the reflect child runs against a provider with no credential — ends in `reflect_error`, which is the failure this FR exists to remove
+- **And** consolidation depths 1–2 complete on a custom provider; depth 3 uses the configured model with default thinking, as with cloud providers
+- **Note:** per-provider fast-model selection is deliberately not built. A hosted gateway serving frontier models is served well enough by the main model with thinking off; whoever needs tighter control already has `thinkingLevelMap` in models.json.
+
+**FR-PROVIDER-05 — Auth health and re-key for custom providers**
+
+- **Given** a custom provider with a token in `~/.buddy/auth.json`
+- **When** auth status is built (`buildAuthStatus`) or the boot health check runs
+- **Then** the custom provider is included with its credential state, tracked like cloud providers
+- **And** a rejected token (401/403 from the gateway) surfaces as a re-key prompt in Settings for that provider — distinct from "endpoint unreachable" (FR-PROVIDER-03), because they call for different user actions
+- **And** the boot gate (FR-AUTH-02b) treats a custom provider like a cloud one: no credential → auth card, not a chat that fails on first message
 
 ### 3.24 Service Connectors (FR-CONN)
 
@@ -5038,3 +5068,5 @@ buddy remembers the conversation, knows their name, surfaces any pending reminde
 | **Deferred queue** | Items in `agent_brain/deferred.md` with dates — parsed by code, surfaced by heartbeat or on app start |
 | **Maintenance lock** | A lock file (`.buddy/maintenance.lock`) preventing concurrent consolidation operations |
 | **Session-allowed paths** | Paths implicitly granted read access for the current session (from user messages or file drops) |
+| **Custom provider** | A provider defined in `~/.buddy/models.json` instead of the SDK's built-in catalog — typically a hosted internal API gateway or a local model server. Registered by importing a Pi-format models.json (FR-PROVIDER-01) |
+| **models.json** | Pi SDK's provider and model definition file. Buddy's copy lives at `~/.buddy/models.json` (NFR-SEC-19), is user-editable, and holds baseUrl, api type, compat flags and per-model metadata (contextWindow, thinkingLevelMap) |
