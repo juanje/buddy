@@ -100,7 +100,18 @@ import {
  */
 function notifyFrontend(scope: string, method: string, send: () => void): void {
   try {
-    send();
+    const result = send() as unknown;
+    // The call above only STARTS the RPC; its promise rejects later — when
+    // the transport is gone, the call times out (kkrpc default: 30s), or the
+    // frontend handler itself throws. A synchronous try/catch cannot reach
+    // that, and an unhandled rejection exits the worker with code 1 — which
+    // is exactly the outage this function exists to prevent. Observed live:
+    // a boot-time notification rejected and the worker crash-looped.
+    if (result instanceof Promise) {
+      result.catch((err: unknown) => {
+        console.error(`[${scope}] ${method} RPC failed:`, err);
+      });
+    }
   } catch (err) {
     console.error(`[${scope}] ${method} RPC failed:`, err);
   }
@@ -144,6 +155,36 @@ function forwardFrontend(
     };
   }
   return { ...forwarded, ...overrides } as FrontendAPI;
+}
+
+/**
+ * Every call from the worker to the frontend is a notification: nothing in
+ * the worker awaits its result, so none may take the process down when its
+ * promise rejects — a closed transport, kkrpc's 30s timeout, or a throwing
+ * frontend handler. An unhandled rejection exits Node with code 1, which is
+ * the outage notifyFrontend documents but could not prevent alone: its
+ * synchronous try/catch never sees a promise that rejects later. Wrapping the
+ * channel API once fixes every call site, current and future, including the
+ * ones that do not go through notifyFrontend (onAgentEvent above all — every
+ * chat event). Observed live as a boot-time crash loop: exit code 1, the app
+ * left with a lost-connection banner and an empty Settings.
+ */
+export function rejectionSafeFrontend(api: FrontendAPI): FrontendAPI {
+  return new Proxy(api, {
+    get(target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        const result = value.apply(target, args) as unknown;
+        if (result instanceof Promise) {
+          result.catch((err: unknown) => {
+            console.error(`[frontend] ${String(prop)} RPC failed:`, err);
+          });
+        }
+        return result;
+      };
+    },
+  });
 }
 
 export interface WorkerDeps {
@@ -579,7 +620,7 @@ export async function main(deps: WorkerDeps = {}): Promise<void> {
     };
   }
 
-  frontend = channel.getAPI();
+  frontend = rejectionSafeFrontend(channel.getAPI());
 
   // Deploy docs after the RPC channel is up — docs are read on demand by the
   // agent, not needed for session creation. Prompts were already deployed in
