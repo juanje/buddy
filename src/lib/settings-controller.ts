@@ -263,6 +263,13 @@ export function createSettingsController(options: {
       providerOptions.set(result.providerOptions);
       unauthenticatedProviders.set(result.unauthenticated);
       reauthProviders.set(result.reauth);
+    } catch (error) {
+      // A failed refresh used to leave Settings silently empty — no dropdown,
+      // no add-provider, no import block, and the rejection vanished as an
+      // unhandledrejection in the webview console. Surfaced instead.
+      modelError.set(
+        error instanceof Error ? error.message : `Could not load providers: ${String(error)}`,
+      );
     } finally {
       loadingModels.set(false);
     }

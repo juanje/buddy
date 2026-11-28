@@ -111,7 +111,7 @@ describe("SettingsModal render", () => {
     const text = document.body.textContent ?? "";
     expect(text).toContain(get(t).settingsAddProvider);
     expect(text).toContain(get(t).customApiImport);
-    const options = [...document.querySelectorAll("select option")];
+    const options = Array.from(document.querySelectorAll("select option"));
     expect(options.map((o) => o.textContent)).toContain("enmaas");
   });
 

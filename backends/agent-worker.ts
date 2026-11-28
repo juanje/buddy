@@ -207,6 +207,22 @@ export async function main(deps: WorkerDeps = {}): Promise<void> {
   /** Pi provider ids that failed OAuth health check at boot (FR-AUTH-01). */
   let reauthProviders = new Set<string>();
 
+  /**
+   * Auth status shared by the getAuthStatus and listProviders handlers.
+   * A local function, deliberately NOT `this.getAuthStatus()`: the receiver
+   * kkrpc binds to a handler is not contractual — it differs between
+   * transports (a direct stdio channel binds the expose object; the
+   * webview→Rust→stdio path does not), and `this.getAuthStatus is not a
+   * function` took Settings down live with no error in the UI. Handlers in
+   * the expose object must not call each other through `this`.
+   */
+  async function buildAuthStatusResult() {
+    return buildAuthStatus(await modelRuntimeReady, {
+      needsReauthProviders: reauthProviders,
+      customProviders: readCustomProviderAuthStates(),
+    });
+  }
+
   function getBudgetLimit(): number | null {
     if (setupState.firstRun) return null;
     return resolveMonthlyBudget(setupState.config);
@@ -423,15 +439,12 @@ export async function main(deps: WorkerDeps = {}): Promise<void> {
         return listModelsForProvider(runtime, provider, undefined, authType);
       },
       async getAuthStatus() {
-        return buildAuthStatus(await modelRuntimeReady, {
-          needsReauthProviders: reauthProviders,
-          customProviders: readCustomProviderAuthStates(),
-        });
+        return buildAuthStatusResult();
       },
       async listProviders() {
         // FR-PROVIDER-02: the Settings dropdown is built from this list, not
         // from the model list.
-        const status = await this.getAuthStatus();
+        const status = await buildAuthStatusResult();
         return buildProviderList(status);
       },
       async runSetup(config, mode = "create") {
