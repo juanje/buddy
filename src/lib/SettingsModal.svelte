@@ -66,13 +66,19 @@
   // (authenticated cloud + registered custom providers), not from the model
   // list — a registered provider whose models cannot be listed still gets
   // its <option>, instead of the browser falling back to the first one.
+  // Deduped: the each below is keyed, and a duplicated id throws at render
+  // time, taking the whole modal down (seen live with a custom provider
+  // reported by both auth status and models.json).
   const authenticatedProviders = $derived(
-    $providerOptions.map((p) => p.id) as SettingsProviderId[],
+    [...new Set($providerOptions.map((p) => p.id))] as SettingsProviderId[],
   );
   const providerDisplayName = (id: SettingsProviderId): string =>
     $providerOptions.find((p) => p.id === id)?.label ?? providerLabel(id, $t);
   const modelsForCurrentProvider = $derived(
-    $models.filter((m) => m.provider === $config.provider),
+    // Deduped by id: the model each below is keyed, and the same model can
+    // reach the list through two provider entries (auth status + models.json)
+    // — a duplicate id would throw at render time.
+    [...new Map($models.filter((m) => m.provider === $config.provider).map((m) => [m.id, m])).values()],
   );
   const showAddProviderLink = $derived($unauthenticatedProviders.length > 0 && !$addingProvider);
   const authNeedsBaseUrl = $derived($authProvider === "custom");

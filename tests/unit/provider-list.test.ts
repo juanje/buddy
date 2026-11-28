@@ -117,4 +117,33 @@ describe("buildProviderList", () => {
     expect(list.providers.map((p) => p.id)).toEqual(["enmaas"]);
     expect(list.providers[0].label).toBe("enmaas");
   });
+
+  it("does not duplicate a custom provider that auth status also reports as authenticated", () => {
+    // FR-PROVIDER-05 made buildAuthStatus include custom providers with
+    // hasAuth: true. The Settings dropdown renders a keyed each — a
+    // duplicated id throws at render time and takes the whole modal down,
+    // so the list must carry each provider exactly once. Found live: a real
+    // enmaas setup rendered no dropdown, no add-provider and no import
+    // block at all.
+    const path = modelsPath();
+    writeFileSync(
+      path,
+      JSON.stringify({
+        providers: {
+          enmaas: { name: "enMAAS", baseUrl: "https://gw.example/v1", api: "openai-completions", models: [] },
+        },
+      }),
+    );
+    const list = buildProviderList(
+      authStatus([
+        { buddyProvider: "anthropic", hasAuth: true },
+        { buddyProvider: "enmaas", hasAuth: true },
+      ]),
+      { modelsPath: path },
+    );
+    expect(list.providers).toEqual([
+      { id: "anthropic", kind: "cloud", hasAuth: true },
+      { id: "enmaas", label: "enMAAS", kind: "custom", hasAuth: true },
+    ]);
+  });
 });
