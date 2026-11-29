@@ -104,11 +104,15 @@ export async function runReflect(
 
   const forkDir = join(rootDir, REFLECT_SESSIONS_DIR);
   mkdirSync(forkDir, { recursive: true });
-  // Prefix-bound thinking blocks cannot survive the reflect context (empty
-  // system prompt, no tools) on gateways without the drop_block binding —
-  // see backends/reflect-fork.ts. The saved fork keeps them; only the copy
-  // the session is built from is sanitized.
-  const sanitizedFork = writeSanitizedFork(forkedSessionFile);
+
+  const modelRuntime = await createBuddyModelRuntime();
+  const fastModelOptions = await resolveFastTierModel(rootDir, modelRuntime, "minimal");
+  // Sanitize the copy the session is built from (see backends/reflect-fork.ts):
+  // prefix-bound thinking blocks never survive the reflect context, and tool
+  // calls must flatten to text when the reflect model speaks openai-completions
+  // through a template-rendering gateway. The saved fork keeps everything.
+  const flattenTools = (fastModelOptions.model as { api?: string } | undefined)?.api === "openai-completions";
+  const sanitizedFork = writeSanitizedFork(forkedSessionFile, { flattenTools });
   const sm = SessionManager.forkFrom(sanitizedFork, rootDir, forkDir);
 
   // Fork-only context: no system prompt injection — the fork already has the conversation.
@@ -116,10 +120,6 @@ export async function runReflect(
     cwd: rootDir,
     systemPrompt: () => undefined,
   });
-
-  const modelRuntime = await createBuddyModelRuntime();
-
-  const fastModelOptions = await resolveFastTierModel(rootDir, modelRuntime, "minimal");
 
   const { session } = await createAgentSession({
     cwd: rootDir,

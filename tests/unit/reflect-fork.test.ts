@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { writeSanitizedFork } from "../../backends/reflect-fork";
+import { forkModelApi, writeSanitizedFork } from "../../backends/reflect-fork";
 
 let dir: string | undefined;
 
@@ -65,5 +65,41 @@ describe("writeSanitizedFork", () => {
   it("returns the original path for an unreadable source", () => {
     const missing = join(tmp(), "nope.jsonl");
     expect(writeSanitizedFork(missing)).toBe(missing);
+  });
+
+  it("flattens tool calls and tool results to text when asked", () => {
+    const source = tmp();
+    const lines = [
+      JSON.stringify({ type: "message", id: "a", message: { role: "assistant", content: [
+        { type: "toolCall", toolCall: { name: "read", arguments: { path: "/tmp/x" } } },
+        { type: "text", text: "done" },
+      ] } }),
+      JSON.stringify({ type: "message", id: "b", message: { role: "toolResult", content: [{ type: "text", text: "file body" }] } }),
+    ];
+    writeFileSync(source, lines.join("\n") + "\n");
+
+    const sanitized = writeSanitizedFork(source, { flattenTools: true });
+    const parsed = readFileSync(sanitized, "utf8").split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l));
+    expect(parsed[0].message.content[0]).toEqual({ type: "text", text: "[Tool call: read({\"path\":\"/tmp/x\"})]" });
+    expect(parsed[0].message.content[1]).toEqual({ type: "text", text: "done" });
+    // The tool result becomes a user message carrying the text.
+    expect(parsed[1].message.role).toBe("user");
+    expect(parsed[1].message.content[0].text).toContain("[Tool result]");
+    expect(parsed[1].message.content[0].text).toContain("file body");
+  });
+
+  it("leaves tool blocks intact without flattenTools", () => {
+    const source = tmp();
+    const line = JSON.stringify({ type: "message", id: "b", message: { role: "toolResult", content: [{ type: "text", text: "r" }] } });
+    writeFileSync(source, line + "\n");
+    const sanitized = writeSanitizedFork(source);
+    expect(JSON.parse(readFileSync(sanitized, "utf8")).message.role).toBe("toolResult");
+  });
+
+  it("forkModelApi reads the recorded API from the fork's messages", () => {
+    const source = tmp();
+    writeFileSync(source, JSON.stringify({ type: "message", message: { role: "assistant", api: "openai-completions", content: [] } }) + "\n");
+    expect(forkModelApi(source)).toBe("openai-completions");
+    expect(forkModelApi(join(tmp(), "missing.jsonl"))).toBeUndefined();
   });
 });

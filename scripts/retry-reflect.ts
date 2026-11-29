@@ -105,8 +105,14 @@ Options:
   const forkDir = join(rootDir, REFLECT_SESSIONS_DIR);
   // Same sanitization the reflect child applies (backends/reflect-fork.ts):
   // prefix-bound thinking blocks cannot replay under the reflect context on
-  // gateways without the drop_block binding.
-  const sanitizedFork = writeSanitizedFork(forkedSessionFile);
+  // gateways without the drop_block binding, and tool calls flatten to text
+  // when the model that will run the reflect speaks openai-completions (its
+  // own API for --fresh, the fork's recorded API otherwise).
+  const reflectModelApi = fresh
+    ? (fastModelOptions.model as { api?: string } | undefined)?.api
+    : forkModelApi(forkedSessionFile);
+  const flattenTools = reflectModelApi === "openai-completions";
+  const sanitizedFork = writeSanitizedFork(forkedSessionFile, { flattenTools });
   const sm = SessionManager.forkFrom(sanitizedFork, rootDir, forkDir);
 
   const resourceLoader = await createBuddyResourceLoader({
@@ -223,4 +229,4 @@ main().catch((err) => {
   console.error(err);
   process.exit(1);
 });
-import { writeSanitizedFork } from "../backends/reflect-fork";
+import { forkModelApi, writeSanitizedFork } from "../backends/reflect-fork";
