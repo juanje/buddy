@@ -48,8 +48,6 @@ export interface ConsolidationState {
   lastDepth2Snapshot?: Depth2Snapshot;
   /** Path to the live Pi session file (FR-REFLECT-05). */
   liveSessionFile?: string | null;
-  /** True when session-end reflect was requested but may not have completed. */
-  reflectPending?: boolean;
   /** Per-depth consecutive failures, keyed by depth (FR-CONSOL-09). */
   failures?: Record<string, DepthFailureState>;
 }
@@ -77,7 +75,6 @@ export function defaultConsolidationState(): ConsolidationState {
     lastDepth2: null,
     lastDepth3: null,
     liveSessionFile: null,
-    reflectPending: false,
   };
 }
 

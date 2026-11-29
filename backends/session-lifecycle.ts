@@ -4,7 +4,7 @@ import type { AgentEvent } from "../shared/api";
 import { formatLocalTime, toIsoDay } from "../shared/dates";
 import { extractToolInfo } from "../shared/pi-events";
 import { logEvent } from "./app-logger";
-import { markReflectPending } from "./crash-recovery";
+import { clearSessionPersistence } from "./crash-recovery";
 import { commitAll } from "./git";
 import { createHebbianTracker, isFileConsultation, type HebbianTracker } from "./hebbian";
 import { createHebbianGuard, type HebbianGuard } from "./hebbian-guard";
@@ -131,8 +131,6 @@ export class SessionLifecycle {
     });
 
     if (this.tracker.userPromptCount > 0) {
-      markReflectPending(this.rootDir);
-
       this.requestReflect({
         mode: "session-end",
         sessionId: this.tracker.sessionId,
@@ -140,6 +138,10 @@ export class SessionLifecycle {
         sessionStart: formatLocalTime(this.tracker.startTime.toISOString()),
         sessionEnd: formatLocalTime(now.toISOString()),
       });
+    } else {
+      // A clean end with nothing to reflect still clears the live-session
+      // marker — its presence at boot means the session never reached here.
+      clearSessionPersistence(this.rootDir);
     }
     this.onSessionComplete?.(snapshot.turnCount > 0);
   }

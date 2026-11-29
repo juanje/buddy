@@ -2,22 +2,20 @@
 
 import { After, Given, Then, When } from "@cucumber/cucumber";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createBuddyInstance, defaultTemplatesDir } from "../../backends/create-buddy";
 import {
+  clearSessionPersistence,
   persistLiveSession,
   recoverStaleSession,
 } from "../../backends/crash-recovery";
 import { SessionLifecycle } from "../../backends/session-lifecycle";
 import type { SpawnReflectOptions } from "../../backends/reflect-spawn";
 import type { SetupConfig } from "../../shared/api";
-import {
-  loadConsolidationState,
-  saveConsolidationState,
-} from "../../shared/consolidation-state";
+import { loadConsolidationState } from "../../shared/consolidation-state";
 import type { BuddyWorld } from "../support/world";
 
 interface SessionPersistenceWorld extends BuddyWorld {
@@ -25,6 +23,8 @@ interface SessionPersistenceWorld extends BuddyWorld {
   buddyDir?: string;
   lifecycle?: SessionLifecycle;
   recoverySpawns?: SpawnReflectOptions[];
+  /** Feature-file session name -> real path on disk (killed-session Givens). */
+  sessionFileByName?: Map<string, string>;
 }
 
 After(function (this: SessionPersistenceWorld) {
@@ -47,6 +47,7 @@ Given("an initialized buddy git repository for session persistence", async funct
     templatesDir: defaultTemplatesDir(),
   });
   this.recoverySpawns = [];
+  this.sessionFileByName = new Map();
 });
 
 When("a new session starts with file {string}", function (this: SessionPersistenceWorld, sessionFile: string) {
@@ -75,13 +76,44 @@ When("the app shuts down gracefully", async function (this: SessionPersistenceWo
   await this.lifecycle!.shutdown();
 });
 
+function writeSessionFile(
+  dir: string,
+  sessionFile: string,
+  userMessages: string[],
+): string {
+  const fullPath = join(dir, sessionFile.replace("/tmp/", "killed-"));
+  const lines: string[] = [
+    JSON.stringify({ type: "message", message: { role: "user", content: [{ type: "text", text: "[System: session-start context — not visible to the user]" }] } }),
+    ...userMessages.map((text) =>
+      JSON.stringify({ type: "message", message: { role: "user", content: [{ type: "text", text }] } }),
+    ),
+  ];
+  writeFileSync(fullPath, lines.join("\n") + "\n");
+  return fullPath;
+}
+
 Given(
-  "consolidation-state.json has liveSessionFile {string} and reflectPending {word}",
-  function (this: SessionPersistenceWorld, sessionFile: string, pending: string) {
-    const state = loadConsolidationState(this.buddyDir!);
-    state.liveSessionFile = sessionFile;
-    state.reflectPending = pending === "true";
-    saveConsolidationState(this.buddyDir!, state);
+  "the app was killed leaving live session {string} with user messages",
+  function (this: SessionPersistenceWorld, sessionFile: string) {
+    const fullPath = writeSessionFile(this.persistTmpDir!, sessionFile, ["hello there", "one more thing"]);
+    this.sessionFileByName!.set(sessionFile, fullPath);
+    persistLiveSession(this.buddyDir!, fullPath);
+  },
+);
+
+Given(
+  "the app was killed leaving live session {string} with no user messages",
+  function (this: SessionPersistenceWorld, sessionFile: string) {
+    const fullPath = writeSessionFile(this.persistTmpDir!, sessionFile, []);
+    this.sessionFileByName!.set(sessionFile, fullPath);
+    persistLiveSession(this.buddyDir!, fullPath);
+  },
+);
+
+Given(
+  "a previous session's reflect completed and cleared the live session marker",
+  function (this: SessionPersistenceWorld) {
+    clearSessionPersistence(this.buddyDir!);
   },
 );
 
@@ -102,14 +134,6 @@ Then(
 );
 
 Then(
-  "consolidation-state.json has reflectPending {word}",
-  function (this: SessionPersistenceWorld, expected: string) {
-    const state = loadConsolidationState(this.buddyDir!);
-    assert.equal(state.reflectPending, expected === "true");
-  },
-);
-
-Then(
   "consolidation-state.json has liveSessionFile cleared",
   function (this: SessionPersistenceWorld) {
     const state = loadConsolidationState(this.buddyDir!);
@@ -122,7 +146,8 @@ Then(
   function (this: SessionPersistenceWorld, sessionFile: string) {
     const calls = (this.recoverySpawns ?? []).filter((call) => call.mode === "session-end");
     assert.ok(calls.length > 0, "expected a session-end reflect spawn");
-    assert.equal(calls[0].forkedSessionFile, sessionFile);
+    const expectedPath = this.sessionFileByName?.get(sessionFile) ?? sessionFile;
+    assert.equal(calls[0].forkedSessionFile, expectedPath);
   },
 );
 
