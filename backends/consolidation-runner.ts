@@ -223,6 +223,8 @@ export interface CreateMaintenanceSessionFn {
     rootDir: string;
     modelRuntime: ModelRuntime;
     depth: number;
+    /** The consolidation's clock, so a backfill can target a past day. */
+    now?: Date;
   }): Promise<MaintenanceSessionLike>;
 }
 
@@ -354,10 +356,12 @@ export async function openRealMaintenanceSession(config: {
   rootDir: string;
   modelRuntime: ModelRuntime;
   depth: number;
+  /** The consolidation's clock — one date source for prompt and header alike. */
+  now?: Date;
 }): Promise<MaintenanceAgentSession> {
-  const { rootDir, modelRuntime, depth } = config;
+  const { rootDir, modelRuntime, depth, now } = config;
   const depthModelOptions = await resolveDepthModel(depth, rootDir, modelRuntime);
-  const systemPrompt = assembleMaintenancePrompt(rootDir);
+  const systemPrompt = assembleMaintenancePrompt(rootDir, now);
   const resourceLoader = await createBuddyResourceLoader({
     cwd: rootDir,
     systemPrompt: () => systemPrompt,
@@ -465,6 +469,14 @@ export async function createMaintenanceSession(options: {
   modelRuntime: ModelRuntime;
   depth: number;
   /**
+   * The consolidation's clock. Threads through to the maintenance system
+   * prompt's date line — without it the session sees the real current date
+   * while the user prompt carries the target date, and a model facing two
+   * dates writes journal entries and weeklies for the wrong day (found while
+   * backfilling days an abandonment had skipped).
+   */
+  now?: Date;
+  /**
    * Injectable session opener. Exists so a test can observe that the permission
    * gate is actually installed on whatever session comes back — the original
    * defect was a missing call, and a missing call cannot be detected by
@@ -474,11 +486,12 @@ export async function createMaintenanceSession(options: {
     rootDir: string;
     modelRuntime: ModelRuntime;
     depth: number;
+    now?: Date;
   }) => Promise<MaintenanceAgentSession>;
 }): Promise<MaintenanceSessionLike> {
-  const { rootDir, modelRuntime, depth } = options;
+  const { rootDir, modelRuntime, depth, now } = options;
   const openSession = options.openSession ?? openRealMaintenanceSession;
-  const session = await openSession({ rootDir, modelRuntime, depth });
+  const session = await openSession({ rootDir, modelRuntime, depth, now });
   const policy = installMaintenanceGate(session, rootDir);
   installMaintenanceHebbianGuard(session, rootDir);
   installMaintenanceHeadingGuard(session, rootDir);
@@ -603,7 +616,7 @@ export async function runConsolidation(options: RunConsolidationOptions): Promis
       let depthSession: MaintenanceSessionLike | undefined;
       const start = Date.now();
       try {
-        depthSession = await createSession({ rootDir, modelRuntime, depth });
+        depthSession = await createSession({ rootDir, modelRuntime, depth, now });
         ensureUserMdSectionsOnDisk(rootDir);
         if (depth === 1) {
           cleanupCompletedTasks(rootDir);
