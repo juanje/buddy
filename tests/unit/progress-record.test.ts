@@ -35,6 +35,31 @@ function isCommitInHistory(sha: string): boolean {
   }
 }
 
+/**
+ * The ancestor check guards a development-time failure: a rebase (build
+ * sessions rebase unpushed commits) can orphan a SHA the progress check
+ * already recorded. That can only happen while commits are still movable —
+ * before the push; once on the remote, SHAs are frozen. Answering it needs a
+ * full local history, and requiring one from CI would not scale, so a
+ * shallow checkout (actions/checkout's default) validates the SHA format
+ * only — the ancestor check keeps running wherever it can bite: local
+ * development, on every `npm test`.
+ */
+function isShallowRepository(): boolean {
+  try {
+    return (
+      execFileSync("git", ["rev-parse", "--is-shallow-repository"], {
+        cwd: ROOT,
+        stdio: ["ignore", "pipe", "ignore"],
+      })
+        .toString()
+        .trim() === "true"
+    );
+  } catch {
+    return false;
+  }
+}
+
 describe("the progress record", () => {
   const record = readProgressRecord(ROOT);
 
@@ -46,8 +71,12 @@ describe("the progress record", () => {
   });
 
   it("names, for each verified FR, a commit in this history", () => {
+    const shallow = isShallowRepository();
     const unknown = Object.entries(record.built)
-      .filter(([, { commit }]) => !/^[0-9a-f]{40}$/.test(commit) || !isCommitInHistory(commit))
+      .filter(
+        ([, { commit }]) =>
+          !/^[0-9a-f]{40}$/.test(commit) || (!shallow && !isCommitInHistory(commit)),
+      )
       .map(([id, { commit }]) => `${id} at ${commit}`);
     expect(unknown).toEqual([]);
   });
