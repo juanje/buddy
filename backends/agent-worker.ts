@@ -195,6 +195,8 @@ export interface WorkerDeps {
   createModelRuntime?: () => Promise<ModelRuntime>;
   /** Streams for the RPC transport. Defaults to this process's stdio. */
   streams?: { readable: NodeJS.ReadableStream; writable: NodeJS.WritableStream };
+  /** Process exit, injectable so tests can drive the shutdown path. */
+  exitProcess?: (code: number) => void;
 }
 
 export async function main(deps: WorkerDeps = {}): Promise<void> {
@@ -375,7 +377,15 @@ export async function main(deps: WorkerDeps = {}): Promise<void> {
     await promptQueue.ready((text, promptOptions) => booted.core.api.prompt(text, promptOptions));
   }
 
-  const transport = nodeStdioTransport(deps.streams);
+  // The readable (stdin) is the lifecycle stream: its end means the frontend
+  // is gone — window destroyed, app crashed, dev process killed, or an HMR
+  // reconnect retiring this worker. Explicit so injected test streams get
+  // onClose too, not only the default process.stdin.
+  const transport = nodeStdioTransport(
+    deps.streams
+      ? { ...deps.streams, lifecycle: deps.streams.readable }
+      : undefined,
+  );
   const channel = new RPCChannel<WorkerAPI, FrontendAPI>(transport, {
     expose: {
       async prompt(text: string, options?: PromptOptions) {
@@ -582,10 +592,9 @@ export async function main(deps: WorkerDeps = {}): Promise<void> {
         return testSlackConnectionFromConfig(config);
       },
       async shutdown() {
-        await core?.api.shutdown();
-        stopHeartbeat();
-        core?.dispose();
-        core = undefined;
+        // Delegates to the worker's own shutdown sequence; if the frontend
+        // gives up waiting, the transport-close path finishes the same work.
+        await beginShutdown("rpc shutdown");
       },
       async newTopic() {
         if (setupState.firstRun) return;
@@ -621,6 +630,46 @@ export async function main(deps: WorkerDeps = {}): Promise<void> {
   }
 
   frontend = rejectionSafeFrontend(channel.getAPI());
+
+  /**
+   * The worker owns its shutdown. The frontend asks via RPC when it can, but a
+   * close must not depend on that handshake: the window can be destroyed while
+   * the worker is busy (the RPC then races a 2s frontend timeout and loses),
+   * the app can crash, the dev process can be killed, and an HMR reconnect
+   * kills this worker by name. Whenever the transport dies or a termination
+   * signal arrives, the worker ends the session itself — fork, detached
+   * reflect child, exit — after letting an in-flight consolidation finish
+   * (bounded). Found live: three closes in one day died mid-work with no
+   * session end; boot recovery caught them, but the close itself must not
+   * depend on winning a race.
+   */
+  let shutdownSequence: Promise<void> | undefined;
+  const exitProcess = deps.exitProcess ?? ((code: number) => process.exit(code));
+  function beginShutdown(reason: string): Promise<void> {
+    shutdownSequence ??= (async () => {
+      try {
+        heartbeat?.stop();
+        await heartbeat?.waitForIdle();
+        await core?.api.shutdown();
+      } catch (error) {
+        console.error(`[shutdown] (${reason}) failed:`, error);
+      } finally {
+        core?.dispose();
+        core = undefined;
+      }
+    })();
+    return shutdownSequence;
+  }
+
+  transport.onClose?.(() => {
+    void beginShutdown("frontend transport closed").finally(() => exitProcess(0));
+  });
+  process.on("SIGTERM", () => {
+    void beginShutdown("SIGTERM").finally(() => exitProcess(0));
+  });
+  process.on("SIGINT", () => {
+    void beginShutdown("SIGINT").finally(() => exitProcess(0));
+  });
 
   // Deploy docs after the RPC channel is up — docs are read on demand by the
   // agent, not needed for session creation. Prompts were already deployed in

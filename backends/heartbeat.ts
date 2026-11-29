@@ -48,6 +48,14 @@ export interface HeartbeatHandle {
   stop: () => void;
   tick: () => Promise<void>;
   incrementSessionCounter: (hadActivity?: boolean) => void;
+  /**
+   * Resolves when no consolidation is in flight — immediately when idle, or
+   * after the in-flight run finishes. Bounded by `timeoutMs`: a stuck run must
+   * not hold a shutting-down worker hostage (the maintenance lock is
+   * stale-displaceable, so giving up late is safe). Used by the worker's own
+   * shutdown so an in-flight consolidation completes instead of being killed.
+   */
+  waitForIdle: (timeoutMs?: number) => Promise<void>;
 }
 
 export function startHeartbeat(deps: HeartbeatDeps): HeartbeatHandle {
@@ -60,6 +68,7 @@ export function startHeartbeat(deps: HeartbeatDeps): HeartbeatHandle {
   let state = loadConsolidationState(deps.rootDir);
   let wikiState = loadWikiState(deps.rootDir);
   let consolidationInFlight = false;
+  let consolidationRun: Promise<void> | undefined;
   let wikiHealthInFlight = false;
   let wikiSynthesisInFlight = false;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -85,35 +94,40 @@ export function startHeartbeat(deps: HeartbeatDeps): HeartbeatHandle {
 
     consolidationInFlight = true;
     deps.onConsolidationStart?.(targetDepth);
-    try {
-      const result = await runConsolidationImpl({
-        rootDir: deps.rootDir,
-        targetDepth,
-        modelRuntime: deps.modelRuntime,
-        state,
-        now: nowFn(),
-        isBudgetNearLimit: deps.isBudgetNearLimit,
-      });
-      state = result.state;
-      // FR-CONSOL-09: tell the user once a depth is abandoned. Silence here is
-      // what turned a broken depth into an unnoticed budget drain.
-      for (const depth of result.abandonedDepths) {
-        notifyMaintenancePaused(depth);
-      }
-      if (result.stoppedBy === "failure") {
+    // The run is tracked as a promise so waitForIdle can let a shutting-down
+    // worker wait for it instead of killing it mid-cascade.
+    consolidationRun = (async () => {
+      try {
+        const result = await runConsolidationImpl({
+          rootDir: deps.rootDir,
+          targetDepth,
+          modelRuntime: deps.modelRuntime,
+          state,
+          now: nowFn(),
+          isBudgetNearLimit: deps.isBudgetNearLimit,
+        });
+        state = result.state;
+        // FR-CONSOL-09: tell the user once a depth is abandoned. Silence here is
+        // what turned a broken depth into an unnoticed budget drain.
+        for (const depth of result.abandonedDepths) {
+          notifyMaintenancePaused(depth);
+        }
+        if (result.stoppedBy === "failure") {
+          deps.onConsolidationEnd?.(targetDepth, "fail");
+        } else if (result.ran) {
+          deps.onConsolidationEnd?.(targetDepth, "success");
+        } else {
+          deps.onConsolidationEnd?.(targetDepth, "skipped");
+        }
+      } catch {
+        // The runner handles per-depth failures internally; reaching here means
+        // the cascade could not start at all (session creation, lock, disk).
         deps.onConsolidationEnd?.(targetDepth, "fail");
-      } else if (result.ran) {
-        deps.onConsolidationEnd?.(targetDepth, "success");
-      } else {
-        deps.onConsolidationEnd?.(targetDepth, "skipped");
+      } finally {
+        consolidationInFlight = false;
       }
-    } catch {
-      // The runner handles per-depth failures internally; reaching here means
-      // the cascade could not start at all (session creation, lock, disk).
-      deps.onConsolidationEnd?.(targetDepth, "fail");
-    } finally {
-      consolidationInFlight = false;
-    }
+    })();
+    await consolidationRun;
   }
 
   /** Depths that are due but permanently blocked — pending work nobody will do. */
@@ -221,6 +235,20 @@ export function startHeartbeat(deps: HeartbeatDeps): HeartbeatHandle {
       timer = undefined;
     },
     tick: tickInner,
+    async waitForIdle(timeoutMs = 600_000) {
+      if (!consolidationRun) return;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          consolidationRun,
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, timeoutMs);
+          }),
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    },
     incrementSessionCounter(hadActivity = true) {
       if (!hadActivity) return;
       incrementSessionCounter(state);

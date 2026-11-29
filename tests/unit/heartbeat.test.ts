@@ -51,6 +51,78 @@ describe("heartbeat", () => {
     ]);
   });
 
+  it("waitForIdle lets an in-flight consolidation finish", async () => {
+    setupBuddyDir();
+    let releaseConsolidation: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => (releaseConsolidation = resolve));
+    let started = false;
+
+    const hb = startHeartbeat({
+      rootDir: dir,
+      modelRuntime: {} as never,
+      isStreaming: () => false,
+      intervalMs: TEST_HEARTBEAT_INTERVAL_MS,
+      now: () => TEST_FROZEN_NOW,
+      onDeferredDue: vi.fn(),
+      hasNewContentFn: async () => true,
+      runConsolidationFn: async () => {
+        started = true;
+        await gate;
+        return { ran: true, completedDepths: [1], state: defaultConsolidationState(), abandonedDepths: [] };
+      },
+    });
+    hb.incrementSessionCounter();
+    hb.incrementSessionCounter();
+    hb.incrementSessionCounter();
+
+    const tickDone = hb.tick(); // starts the consolidation, gated
+    await new Promise((r) => setTimeout(r, 10));
+    expect(started).toBe(true);
+
+    const idle = hb.waitForIdle();
+    releaseConsolidation!();
+    await tickDone;
+    await idle; // resolves only after the run finished
+
+    // With nothing in flight it resolves immediately.
+    await hb.waitForIdle();
+    hb.stop();
+  });
+
+  it("waitForIdle gives up after the timeout on a stuck run", async () => {
+    setupBuddyDir();
+    let releaseConsolidation: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => (releaseConsolidation = resolve));
+
+    const hb = startHeartbeat({
+      rootDir: dir,
+      modelRuntime: {} as never,
+      isStreaming: () => false,
+      intervalMs: TEST_HEARTBEAT_INTERVAL_MS,
+      now: () => TEST_FROZEN_NOW,
+      onDeferredDue: vi.fn(),
+      hasNewContentFn: async () => true,
+      runConsolidationFn: async () => {
+        await gate;
+        return { ran: true, completedDepths: [1], state: defaultConsolidationState(), abandonedDepths: [] };
+      },
+    });
+    hb.incrementSessionCounter();
+    hb.incrementSessionCounter();
+    hb.incrementSessionCounter();
+
+    const tickDone = hb.tick();
+    await new Promise((r) => setTimeout(r, 10));
+
+    const before = Date.now();
+    await hb.waitForIdle(50); // stuck run — bounded wait
+    expect(Date.now() - before).toBeLessThan(2000);
+
+    releaseConsolidation!();
+    await tickDone;
+    hb.stop();
+  });
+
   it("defers consolidation while the user is streaming", async () => {
     setupBuddyDir();
     const runConsolidationFn = vi.fn(async (_options: RunConsolidationOptions) => ({
