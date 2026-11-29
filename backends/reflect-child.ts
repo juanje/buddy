@@ -18,6 +18,7 @@ import { execSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { buddyAgentDir, globalConfigDir } from "./global-config";
+import { writeSanitizedFork } from "./reflect-fork";
 import { createBuddyResourceLoader } from "./resource-loader";
 import type { AgentEvent } from "../shared/api";
 import {
@@ -103,7 +104,12 @@ export async function runReflect(
 
   const forkDir = join(rootDir, REFLECT_SESSIONS_DIR);
   mkdirSync(forkDir, { recursive: true });
-  const sm = SessionManager.forkFrom(forkedSessionFile, rootDir, forkDir);
+  // Prefix-bound thinking blocks cannot survive the reflect context (empty
+  // system prompt, no tools) on gateways without the drop_block binding —
+  // see backends/reflect-fork.ts. The saved fork keeps them; only the copy
+  // the session is built from is sanitized.
+  const sanitizedFork = writeSanitizedFork(forkedSessionFile);
+  const sm = SessionManager.forkFrom(sanitizedFork, rootDir, forkDir);
 
   // Fork-only context: no system prompt injection — the fork already has the conversation.
   const resourceLoader = await createBuddyResourceLoader({

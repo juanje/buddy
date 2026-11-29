@@ -103,7 +103,11 @@ Options:
   await alignHttpDispatcherWithPi();
 
   const forkDir = join(rootDir, REFLECT_SESSIONS_DIR);
-  const sm = SessionManager.forkFrom(forkedSessionFile, rootDir, forkDir);
+  // Same sanitization the reflect child applies (backends/reflect-fork.ts):
+  // prefix-bound thinking blocks cannot replay under the reflect context on
+  // gateways without the drop_block binding.
+  const sanitizedFork = writeSanitizedFork(forkedSessionFile);
+  const sm = SessionManager.forkFrom(sanitizedFork, rootDir, forkDir);
 
   const resourceLoader = await createBuddyResourceLoader({
     cwd: rootDir,
@@ -219,3 +223,4 @@ main().catch((err) => {
   console.error(err);
   process.exit(1);
 });
+import { writeSanitizedFork } from "../backends/reflect-fork";
